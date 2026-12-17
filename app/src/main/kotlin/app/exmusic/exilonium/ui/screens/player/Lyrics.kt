@@ -693,6 +693,9 @@ fun Lyrics(
                                 SCROLL_LEAD_MIN_MS
                             }
                             val span = gap.coerceIn(SCROLL_LEAD_MIN_MS, SCROLL_LEAD_MAX_MS).toInt()
+                            // Reset the clock in the same frame as the new run, otherwise the
+                            // first frame uses the old elapsed time with the new distance (flicker)
+                            scrollSince.floatValue = 0f
                             scrollRun = LyricScrollRun(scrollRun.id + 1, distance, span)
                             lazyListState.animateScrollBy(
                                 value = distance,
