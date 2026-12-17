@@ -581,9 +581,12 @@ fun Player(
                     LyricsDialog(
                         onDismiss = { isShowingLyricsDialog = false },
                         hideControls = hideLyricsControls,
-                        onToggleControls = { hideLyricsControls = !hideLyricsControls },
+                        // With autohide off, nothing (tapping or scrolling the lyrics) hides the player
+                        onToggleControls = {
+                            if (!lockLyricsControls) hideLyricsControls = !hideLyricsControls
+                        },
                         onShowControls = { hideLyricsControls = false },
-                        onHideControls = { hideLyricsControls = true }
+                        onHideControls = { if (!lockLyricsControls) hideLyricsControls = true }
                     )
                 }
 
