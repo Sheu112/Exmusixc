@@ -765,7 +765,7 @@ interface DatabaseAccessor {
         LIMIT :limit
         """
     )
-    fun topArtists(limit: Int): Flow<List<ArtistWithPlayTime>>
+    fun topArtistsWithPlayTime(limit: Int): Flow<List<ArtistWithPlayTime>>
 
     @Query(
         """
@@ -784,7 +784,7 @@ interface DatabaseAccessor {
         LIMIT :limit
         """
     )
-    fun topArtists(
+    fun topArtistsWithPlayTime(
         limit: Int,
         now: Long = System.currentTimeMillis(),
         period: Long

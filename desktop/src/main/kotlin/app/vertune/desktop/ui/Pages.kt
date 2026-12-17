@@ -581,7 +581,7 @@ fun SearchScreen(initialQuery: String, nav: Navigator) {
         if (text.isBlank() || text == query) return@produceState
         delay(SUGGESTION_DELAY_MS)
         value = withContext(Dispatchers.IO) {
-            Innertube.searchSuggestions(SearchSuggestionsBody(input = text))?.getOrNull()?.filterNotNull().orEmpty()
+            Innertube.searchSuggestions(SearchSuggestionsBody(input = text))?.getOrNull()?.queries.orEmpty()
         }
     }
 

@@ -1,8 +1,8 @@
 name: Build
 
+# Push only (no pull_request trigger), so each commit builds once and saves Actions minutes
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 concurrency:

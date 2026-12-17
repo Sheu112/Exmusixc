@@ -125,8 +125,8 @@ fun BuiltInPlaylistSongs(
             flow = topListPeriodProperty.stateFlow,
             flow2 = topListLengthProperty.stateFlow
         ) { period, length -> period to length }.flatMapLatest { (period, length) ->
-            if (period.duration == null) Database.topArtists(limit = length)
-            else Database.topArtists(limit = length, period = period.duration.inWholeMilliseconds)
+            if (period.duration == null) Database.topArtistsWithPlayTime(limit = length)
+            else Database.topArtistsWithPlayTime(limit = length, period = period.duration.inWholeMilliseconds)
         }.distinctUntilChanged().collect { topArtists = it.toImmutableList() }
     }
 
