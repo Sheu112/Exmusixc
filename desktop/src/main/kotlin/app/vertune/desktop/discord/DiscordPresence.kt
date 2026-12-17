@@ -42,7 +42,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Mac copy of the phone app's DiscordPresence (app/.../service/DiscordPresence.kt).
  *
- * Shows the currently playing song as a "Listening to eXMusic" activity on the user's Discord
+ * Shows the currently playing song as a "Listening to Dusk" activity on the user's Discord
  * profile, by holding a Discord Gateway connection authenticated with the user's own token.
  *
  * Note: this uses a user account token, which Discord's Terms of Service do not allow
@@ -382,7 +382,7 @@ class DiscordPresence(
         val status: StateFlow<Status> = mutableStatus.asStateFlow()
 
         private const val TAG = "DiscordPresence"
-        private const val APP_NAME = "eXMusic"
+        private const val APP_NAME = "Dusk"
         private const val STATUS_DISPLAY_TYPE_STATE = 1
         private const val GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
 

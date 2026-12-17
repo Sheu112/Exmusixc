@@ -115,14 +115,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-DEBUG"
-            manifestPlaceholders["appName"] = "eXMusic"
+            manifestPlaceholders["appName"] = "Dusk"
         }
 
         release {
             versionNameSuffix = "-RELEASE"
             isMinifyEnabled = true
             isShrinkResources = true
-            manifestPlaceholders["appName"] = "eXMusic"
+            manifestPlaceholders["appName"] = "Dusk"
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.findByName("release")
             }
@@ -138,7 +138,7 @@ android {
 
             applicationIdSuffix = ".nightly"
             versionNameSuffix = "-NIGHTLY"
-            manifestPlaceholders["appName"] = "eXMusic Nightly"
+            manifestPlaceholders["appName"] = "Dusk Nightly"
             signingConfig = signingConfigs.findByName("ci")
         }
     }

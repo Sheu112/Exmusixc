@@ -131,7 +131,7 @@
     <string name="no_browser_installed">Couldn\'t find an application to browse the internet</string>
     <string name="no_equalizer_installed">Couldn\'t find an application to equalize audio</string>
     <string name="no_file_chooser_installed">Couldn\'t find an application to create documents</string>
-    <string name="no_battery_optimization_settings_found">Couldn\'t find battery optimization settings, please whitelist eXMusic manually</string>
+    <string name="no_battery_optimization_settings_found">Couldn\'t find battery optimization settings, please whitelist Dusk manually</string>
     <string name="related_albums">Related albums</string>
     <string name="similar_artists">Similar artists</string>
     <string name="recommended_playlists">Playlists you might like</string>
@@ -268,9 +268,9 @@
     <string name="backup_description">Personal preferences (i.e. the theme mode) and the cache are excluded.</string>
     <string name="backup_action_description">Export the database to the external storage</string>
     <string name="restore">Restore</string>
-    <string name="restore_warning">Existing data will be overwritten.\neXMusic will automatically close itself after restoring the database.</string>
+    <string name="restore_warning">Existing data will be overwritten.\nDusk will automatically close itself after restoring the database.</string>
     <string name="restore_description">Import the database from the external storage</string>
-    <string name="invalid_backup_file">Selected file isn\'t a valid eXMusic backup — nothing was changed</string>
+    <string name="invalid_backup_file">Selected file isn\'t a valid Dusk backup — nothing was changed</string>
     <string name="other">Other</string>
     <string name="android_auto">Android Auto</string>
     <string name="android_auto_description">Enable Android Auto support</string>
@@ -348,10 +348,10 @@
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="login">Login</string>
-    <string name="sync_description">Bring playlists in from elsewhere, or host them elsewhere and synchronize them with eXMusic.</string>
+    <string name="sync_description">Bring playlists in from elsewhere, or host them elsewhere and synchronize them with Dusk.</string>
     <string name="import_playlist">Import</string>
     <string name="import_from_csv">Import a playlist from CSV</string>
-    <string name="import_from_csv_description">Pick a playlist exported from Spotify or another service, and eXMusic looks every song up on YouTube Music</string>
+    <string name="import_from_csv_description">Pick a playlist exported from Spotify or another service, and Dusk looks every song up on YouTube Music</string>
     <string name="import_csv_invalid">Couldn\'t find any songs in that file</string>
     <string name="import_csv_columns">Which column is which?</string>
     <string name="import_csv_title_column">Song</string>
