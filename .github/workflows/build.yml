@@ -58,11 +58,13 @@ jobs:
       - name: Build
         run: ./gradlew :app:assembleArm64Debug --stacktrace
 
+      - name: Name the APK Dusk
+        run: mv app/build/outputs/apk/arm64/debug/*.apk app/build/outputs/apk/arm64/debug/Dusk.apk
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: exmusic-vertune-update-apk
-          path: app/build/outputs/apk/arm64/debug/*.apk
+          name: Dusk
+          path: app/build/outputs/apk/arm64/debug/Dusk.apk
           if-no-files-found: error
 
   # The Mac version (desktop/ folder). Separate from the Android build above.
