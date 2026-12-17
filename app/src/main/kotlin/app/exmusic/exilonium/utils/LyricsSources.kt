@@ -6,6 +6,9 @@ import app.exmusic.providers.innertube.models.bodies.NextBody
 import app.exmusic.providers.innertube.requests.lyrics
 import app.exmusic.providers.kugou.KuGou
 import app.exmusic.providers.lrclib.LrcLib
+import app.exmusic.providers.wordsync.WordLyrics
+import app.exmusic.providers.wordsync.WordSync
+import org.json.JSONArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +37,13 @@ enum class LyricsSource(
     val detail: String,
     val wordSynced: Boolean
 ) {
+    // Vertune's word-by-word lookup: NetEase first, then QQ Music. Good coverage for
+    // less mainstream and non-English songs
+    NETEASE_QQ(
+        label = "NetEase / QQ Music",
+        detail = "Word timings, Vertune's lookup",
+        wordSynced = true
+    ),
     LRCRED(
         label = "LRCRed",
         detail = "Apple Music timings by recording",
@@ -487,6 +497,9 @@ object LyricsRepository {
         LyricsSource.BINI_LYRICS ->
             LyricsPlus.fetchBiniLyrics(title, artist, album, durationSec)
 
+        LyricsSource.NETEASE_QQ -> WordSync.lyrics(title = title, artist = artist, durationMs = durationMs)
+            ?.getOrNull()?.lyrics?.let(::wordLyricsToJson)
+
         LyricsSource.LRCLIB -> fetchLrcLibSynced(title, artist, album, durationMs)
 
         LyricsSource.KUGOU -> KuGou.lyrics(artist = artist, title = title, duration = durationSec)
@@ -536,6 +549,30 @@ object LyricsRepository {
         } else {
             content.takeIf { SynchronizedLyricsParser.parse(it).sentences?.isNotEmpty() == true }
         }
+    }
+
+    /** Turns NetEase/QQ word timings into the JSON layout SynchronizedLyricsParser reads. */
+    private fun wordLyricsToJson(lyrics: WordLyrics): String {
+        val lines = JSONArray()
+        lyrics.lines.forEach { line ->
+            val syllabus = JSONArray()
+            line.words.forEach { word ->
+                syllabus.put(
+                    JSONObject()
+                        .put("text", word.text)
+                        .put("start_time", word.start / 1000.0)
+                        .put("end_time", word.end / 1000.0)
+                )
+            }
+            lines.put(
+                JSONObject()
+                    .put("text", line.text)
+                    .put("start_time", line.start / 1000.0)
+                    .put("end_time", line.end / 1000.0)
+                    .put("syllabus", syllabus)
+            )
+        }
+        return JSONObject().put("lyrics", lines).toString()
     }
 
     private fun unwrapBetterLyrics(raw: String): String? {
