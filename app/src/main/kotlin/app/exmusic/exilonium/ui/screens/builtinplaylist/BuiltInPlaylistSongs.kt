@@ -4,7 +4,9 @@ import android.text.format.DateUtils
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -63,7 +66,13 @@ import app.exmusic.exilonium.utils.asMediaItem
 import app.exmusic.exilonium.utils.enqueue
 import app.exmusic.exilonium.utils.forcePlayAtIndex
 import app.exmusic.exilonium.utils.forcePlayFromBeginning
+import app.exmusic.exilonium.utils.formatListeningTime
 import app.exmusic.exilonium.utils.hapticCombinedClickable
+import app.exmusic.exilonium.utils.medium
+import app.exmusic.exilonium.utils.secondary
+import app.exmusic.exilonium.models.ArtistWithPlayTime
+import app.exmusic.exilonium.ui.items.ArtistItem
+import app.exmusic.exilonium.ui.screens.artistRoute
 import app.exmusic.exilonium.utils.playingSong
 import app.exmusic.exilonium.utils.semiBold
 import kotlinx.collections.immutable.toImmutableList
@@ -73,6 +82,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -92,6 +102,33 @@ fun BuiltInPlaylistSongs(
 
     var songs by persistList<Song>("${builtInPlaylist.name}/songs")
     var historySections by remember { mutableStateOf<Map<String, List<Song>>>(emptyMap()) }
+
+    // Listening time per song id, only filled for the "My top" playlist
+    var playTimes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+
+    // Total listening time for the "My top" playlist's period
+    var totalPlayTime by remember { mutableStateOf(0L) }
+
+    if (builtInPlaylist == BuiltInPlaylist.Top) LaunchedEffect(Unit) {
+        topListPeriodProperty.stateFlow.flatMapLatest { period ->
+            if (period.duration == null) Database.totalPlayTimeMs()
+            else Database.totalPlayTimeMs(period = period.duration.inWholeMilliseconds)
+        }.distinctUntilChanged().collect { totalPlayTime = it }
+    }
+
+    // "My top" can also list your top artists (collaborations count for every artist on them)
+    var showArtists by rememberSaveable { mutableStateOf(false) }
+    var topArtists by persistList<ArtistWithPlayTime>("${builtInPlaylist.name}/artists")
+
+    if (builtInPlaylist == BuiltInPlaylist.Top) LaunchedEffect(Unit) {
+        combine(
+            flow = topListPeriodProperty.stateFlow,
+            flow2 = topListLengthProperty.stateFlow
+        ) { period, length -> period to length }.flatMapLatest { (period, length) ->
+            if (period.duration == null) Database.topArtists(limit = length)
+            else Database.topArtists(limit = length, period = period.duration.inWholeMilliseconds)
+        }.distinctUntilChanged().collect { topArtists = it.toImmutableList() }
+    }
 
     var sortBy by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(SongSortBy.DateAdded) }
     var sortOrder by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(SortOrder.Descending) }
@@ -121,13 +158,20 @@ fun BuiltInPlaylistSongs(
                     .songsByPlayTimeDesc(limit = length)
                     .distinctUntilChanged()
                     .cancellable()
+                    .onEach { list ->
+                        playTimes = list.associate { it.id to it.totalPlayTimeMs }
+                    }
                 else Database
-                    .trending(
+                    .trendingWithPlayTime(
                         limit = length,
                         period = period.duration.inWholeMilliseconds
                     )
                     .distinctUntilChanged()
                     .cancellable()
+                    .onEach { list ->
+                        playTimes = list.associate { it.song.id to it.playTimeMs }
+                    }
+                    .map { list -> list.map { it.song } }
             }
 
             BuiltInPlaylist.History -> Database.events().map { events ->
@@ -242,7 +286,62 @@ fun BuiltInPlaylistSongs(
                 }
             }
 
-            val sections = if (builtInPlaylist == BuiltInPlaylist.History) historySections else mapOf("" to songs)
+            if (builtInPlaylist == BuiltInPlaylist.Top && songs.isNotEmpty()) item(
+                key = "total",
+                contentType = 1
+            ) {
+                val time = formatListeningTime(totalPlayTime)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
+                ) {
+                    BasicText(
+                        text = if (topListPeriod.duration == null)
+                            stringResource(R.string.format_listened_total, time)
+                        else stringResource(
+                            R.string.format_listened_in_period,
+                            time,
+                            topListPeriod.displayName().lowercase()
+                        ),
+                        style = typography.xs.secondary.semiBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    SecondaryTextButton(
+                        text = stringResource(if (showArtists) R.string.show_songs else R.string.show_artists),
+                        onClick = { showArtists = !showArtists }
+                    )
+                }
+            }
+
+            if (builtInPlaylist == BuiltInPlaylist.Top && showArtists) itemsIndexed(
+                items = topArtists,
+                key = { _, item -> "artist/${item.artist.id}" },
+                contentType = { _, _ -> "artist" }
+            ) { index, item ->
+                val songCount = pluralStringResource(
+                    R.plurals.song_count_plural,
+                    item.songCount,
+                    item.songCount
+                )
+
+                ArtistItem(
+                    thumbnailUrl = item.artist.thumbnailUrl ?: item.songThumbnailUrl,
+                    name = "${index + 1}. ${item.artist.name ?: stringResource(R.string.unknown)}",
+                    subscribersCount = "${formatListeningTime(item.playTimeMs)} • $songCount",
+                    thumbnailSize = Dimensions.thumbnails.song,
+                    modifier = Modifier
+                        .clickable { artistRoute.global(item.artist.id) }
+                        .animateItem()
+                )
+            }
+
+            val sections = when {
+                builtInPlaylist == BuiltInPlaylist.History -> historySections
+                builtInPlaylist == BuiltInPlaylist.Top && showArtists -> emptyMap()
+                else -> mapOf("" to songs)
+            }
             sections.forEach { (sectionTitle, sectionSongs) ->
                 if (sectionTitle.isNotEmpty()) {
                     item(key = "header_$sectionTitle", contentType = "section_header") {
@@ -299,6 +398,17 @@ fun BuiltInPlaylistSongs(
                             .animateItem(),
                         song = song,
                         index = if (builtInPlaylist == BuiltInPlaylist.Top) index else null,
+                        trailingContent = if (builtInPlaylist == BuiltInPlaylist.Top)
+                            playTimes[song.id]?.let(::formatListeningTime)?.let { text ->
+                                @Composable {
+                                    BasicText(
+                                        text = text,
+                                        style = typography.xxs.secondary.medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        else null,
                         thumbnailSize = Dimensions.thumbnails.song,
                         isPlaying = playing && currentMediaId == song.id,
                         onSwipeLeftSecondary = if (builtInPlaylist == BuiltInPlaylist.History) {

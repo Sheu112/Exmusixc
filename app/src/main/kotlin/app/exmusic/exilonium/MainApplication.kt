@@ -102,6 +102,7 @@ import app.exmusic.exilonium.ui.screens.playlistRoute
 import app.exmusic.exilonium.ui.screens.searchResultRoute
 import app.exmusic.exilonium.ui.screens.settings.VersionCheckWorker
 import app.exmusic.exilonium.ui.screens.settingsRoute
+import app.exmusic.exilonium.ui.screens.settings.SettingsScreenRequests
 import app.exmusic.exilonium.utils.DisposableListener
 import app.exmusic.exilonium.utils.KeyedCrossfade
 import app.exmusic.exilonium.utils.LocalMonetCompat
@@ -171,6 +172,15 @@ class MainViewModel : ViewModel() {
 }
 
 class MainActivity : ComponentActivity(), MonetColorsChangedListener {
+    companion object {
+        /** Int extra for [Intent.ACTION_APPLICATION_PREFERENCES]: which settings tab to open. */
+        const val EXTRA_SETTINGS_TAB = "app.exmusic.exilonium.SETTINGS_TAB"
+        const val SETTINGS_TAB_SYNC = 5
+
+        /** Boolean extra for [Intent.ACTION_APPLICATION_PREFERENCES]: open the Discord login. */
+        const val EXTRA_DISCORD_LOGIN = "app.exmusic.exilonium.DISCORD_LOGIN"
+    }
+
     private val vm: MainViewModel by viewModels()
 
     private val serviceConnection = object : ServiceConnection {
@@ -410,7 +420,16 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
                 searchResultRoute.ensureGlobal(query)
             }
 
-            Intent.ACTION_APPLICATION_PREFERENCES -> settingsRoute.ensureGlobal()
+            Intent.ACTION_APPLICATION_PREFERENCES -> {
+                val tab = intent.getIntExtra(EXTRA_SETTINGS_TAB, -1)
+                intent.removeExtra(EXTRA_SETTINGS_TAB)
+                if (tab >= 0) SettingsScreenRequests.requestedTab.value = tab
+                if (intent.getBooleanExtra(EXTRA_DISCORD_LOGIN, false)) {
+                    intent.removeExtra(EXTRA_DISCORD_LOGIN)
+                    SettingsScreenRequests.discordLoginRequested.value = true
+                }
+                settingsRoute.ensureGlobal()
+            }
 
             Intent.ACTION_VIEW, Intent.ACTION_SEND -> {
                 val uri = intent.data

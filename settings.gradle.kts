@@ -30,6 +30,7 @@ plugins {
 rootProject.name = "exmusic"
 
 include(":app")
+include(":desktop")
 include(":zemer-cipher")
 include(":core:data")
 include(":core:material-compat")
@@ -47,3 +48,4 @@ include(":providers:lrclib")
 include(":providers:piped")
 include(":providers:sponsorblock")
 include(":providers:translate")
+include(":providers:wordsync")

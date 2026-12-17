@@ -2,7 +2,10 @@ package app.exmusic.exilonium.ui.screens.artist
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.exmusic.compose.persist.PersistMapCleanup
 import app.exmusic.compose.persist.persist
 import app.exmusic.compose.routing.RouteHandler
@@ -41,6 +45,9 @@ import app.exmusic.exilonium.ui.screens.albumRoute
 import app.exmusic.exilonium.ui.screens.searchresult.ItemsPage
 import app.exmusic.exilonium.utils.asMediaItem
 import app.exmusic.exilonium.utils.forcePlay
+import app.exmusic.exilonium.utils.formatListeningTime
+import app.exmusic.exilonium.utils.secondary
+import app.exmusic.exilonium.utils.semiBold
 import app.exmusic.exilonium.utils.hapticCombinedClickable
 import app.exmusic.exilonium.utils.playingSong
 import app.exmusic.providers.innertube.Innertube
@@ -101,6 +108,13 @@ fun ArtistScreen(browseId: String) {
             }
     }
 
+    // How long you listened to this artist, collaborations included
+    var playTimeMs by persist("artist/$browseId/playTimeMs", 0L)
+
+    LaunchedEffect(Unit) {
+        Database.artistPlayTimeMs(browseId).distinctUntilChanged().collect { playTimeMs = it }
+    }
+
     RouteHandler {
         GlobalRoutes()
 
@@ -117,8 +131,8 @@ fun ArtistScreen(browseId: String) {
                 { textButton ->
                     if (artist?.timestamp == null) HeaderPlaceholder(
                         modifier = Modifier.shimmer()
-                    ) else {
-                        val (colorPalette) = LocalAppearance.current
+                    ) else Column {
+                        val (colorPalette, typography) = LocalAppearance.current
                         val context = LocalContext.current
 
                         Header(title = artist?.name ?: stringResource(R.string.unknown)) {
@@ -159,6 +173,16 @@ fun ArtistScreen(browseId: String) {
                                 }
                             )
                         }
+
+                        if (playTimeMs > 0) BasicText(
+                            text = stringResource(
+                                R.string.format_listened_total,
+                                formatListeningTime(playTimeMs)
+                            ),
+                            style = typography.xs.secondary.semiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
                     }
                 }
 

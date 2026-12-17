@@ -438,4 +438,31 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <string name="format_listened_total">Listened %1$s in total</string>
+    <string name="format_listened_in_period">Listened %1$s in the %2$s</string>
+    <string name="show_artists">Artists</string>
+    <string name="show_songs">Songs</string>
+    <string name="discord">Discord</string>
+    <string name="discord_presence">Discord Rich Presence</string>
+    <string name="discord_presence_description">Show the song you\'re listening to on your Discord profile</string>
+    <string name="discord_token">Discord token</string>
+    <string name="discord_status">Connection status</string>
+    <string name="discord_status_off">Off</string>
+    <string name="discord_status_connecting">Connecting…</string>
+    <string name="discord_status_connected">Connected</string>
+    <string name="discord_status_reconnecting">Connection lost, reconnecting…</string>
+    <string name="discord_status_paused_mobile_data">Paused while you\'re on mobile data. Reconnects on Wi-Fi</string>
+    <string name="discord_pause_on_mobile_data">Pause on mobile data</string>
+    <string name="discord_pause_on_mobile_data_description">Turn Rich Presence off while you\'re on mobile data, so it doesn\'t use your data plan. It comes back on by itself on Wi-Fi</string>
+    <string name="discord_status_token_rejected">Discord rejected the token. It changes when you log out or change your password, so log in again below</string>
+    <string name="discord_token_rejected_notification_title">Discord Rich Presence stopped</string>
+    <string name="discord_token_rejected_notification_text">Discord rejected your token. Tap to log in again.</string>
+    <string name="discord_login">Log in with Discord</string>
+    <string name="discord_login_description">Log in on Discord\'s own page and the token is filled in for you</string>
+    <string name="discord_login_success">Logged in to Discord</string>
+    <string name="discord_token_set">Set (tap to change)</string>
+    <string name="discord_token_not_set">Not set</string>
+    <string name="discord_application_id">Discord application ID</string>
+    <string name="discord_application_id_description">Optional, needed to show album art. Create an application at discord.com/developers and paste its ID</string>
+    <string name="discord_presence_warning">This logs in with your Discord account token, which is against Discord\'s Terms of Service and could get your account banned. Never share your token with anyone.</string>
 </resources>

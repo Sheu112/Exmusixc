@@ -7,6 +7,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioDeviceCallback
@@ -90,6 +93,7 @@ import app.exmusic.exilonium.models.Song
 import app.exmusic.exilonium.models.SongWithContentLength
 import app.exmusic.exilonium.preferences.AppearancePreferences
 import app.exmusic.exilonium.preferences.DataPreferences
+import app.exmusic.exilonium.preferences.DiscordPreferences
 import app.exmusic.exilonium.preferences.PlayerPreferences
 import app.exmusic.exilonium.query
 import app.exmusic.exilonium.transaction
@@ -230,6 +234,7 @@ val Song.isLocal get() = id.startsWith(LOCAL_KEY_PREFIX)
 
 private const val LIKE_ACTION = "app.exmusic.exilonium.LIKE"
 private const val LOOP_ACTION = "app.exmusic.exilonium.LOOP"
+private const val DISCORD_SETTINGS_REQUEST_CODE = 4004
 
 @kotlin.OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("LargeClass", "TooManyFunctions") // intended in this class: it is a service
@@ -297,11 +302,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     // case that deserves a fade-in: manual skips should sound immediate
     private var crossfadeIn = false
     private var sponsorBlockJob: Job? = null
+    private val discordPresence by lazy {
+        DiscordPresence(coroutineScope) { songId -> Database.songAlbumTitle(songId) }
+    }
 
     override var isInvincibilityEnabled by mutableStateOf(false)
 
     private var audioManager: AudioManager? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var bassBoost: BassBoost? = null
@@ -473,6 +482,16 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             subscribe(PlayerPreferences.volumeNormalizationProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.sponsorBlockEnabledProperty) { maybeSponsorBlock() }
             subscribe(PlayerPreferences.crossfadeDurationProperty) { maybeCrossfade() }
+            subscribe(DiscordPreferences.enabledProperty) { maybeConfigureDiscordPresence() }
+            subscribe(DiscordPreferences.tokenProperty) { maybeConfigureDiscordPresence() }
+            subscribe(DiscordPreferences.applicationIdProperty) { maybeConfigureDiscordPresence() }
+            subscribe(DiscordPreferences.pauseOnMobileDataProperty) { maybeConfigureDiscordPresence() }
+            // The player may only be touched on the main thread, so hop over before reading it
+            launch {
+                DiscordPresence.onMobileData.collect { handler.post { maybeConfigureDiscordPresence() } }
+            }
+            launch { DiscordPresence.status.collect { onDiscordStatusChanged(it) } }
+            registerNetworkCallback()
 
             launch {
                 val audioManager = getSystemService<AudioManager>()
@@ -532,11 +551,130 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             reverb?.release()
             if (isAtLeastAndroid6) audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
             preferenceUpdaterJob?.cancel()
+            networkCallback?.let { callback ->
+                runCatching { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(callback) }
+            }
+            networkCallback = null
+            discordPresence.release()
 
             coroutineScope.cancel()
         }.let { }
 
         super.onDestroy()
+    }
+
+    /** Lets Discord Rich Presence reconnect right away when the phone gets back online. */
+    private fun registerNetworkCallback() {
+        val connectivityManager = getSystemService<ConnectivityManager>() ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (DiscordPreferences.enabled) discordPresence.onNetworkAvailable()
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                // A VPN still reports the transport underneath it, so this works with a VPN too.
+                DiscordPresence.onMobileData.value =
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            }
+
+            override fun onLost(network: Network) {
+                DiscordPresence.onMobileData.value = false
+            }
+        }
+        runCatching { connectivityManager.registerDefaultNetworkCallback(callback) }
+            .onSuccess { networkCallback = callback }
+    }
+
+    /**
+     * Posts a notification when Discord rejects the token. Only once per token: the connection
+     * loop stops after a rejection, and the token's fingerprint is remembered so restarting the
+     * app with the same bad token doesn't notify again.
+     */
+    private fun onDiscordStatusChanged(status: DiscordPresence.Status) {
+        val token = DiscordPreferences.token.trim()
+        when (status) {
+            DiscordPresence.Status.TokenRejected -> {
+                val fingerprint = discordTokenFingerprint(token)
+                if (token.isEmpty() || DiscordPreferences.notifiedRejectedToken == fingerprint) return
+                DiscordPreferences.notifiedRejectedToken = fingerprint
+
+                ServiceNotifications.discord.sendNotification(this) {
+                    this
+                        .setSmallIcon(R.drawable.alert_circle)
+                        .setCategory(NotificationCompat.CATEGORY_ERROR)
+                        .setContentTitle(getString(R.string.discord_token_rejected_notification_title))
+                        .setContentText(getString(R.string.discord_token_rejected_notification_text))
+                        .setStyle(
+                            NotificationCompat.BigTextStyle()
+                                .bigText(getString(R.string.discord_token_rejected_notification_text))
+                        )
+                        .setAutoCancel(true)
+                        .setContentIntent(
+                            activityPendingIntent<MainActivity>(
+                                requestCode = DISCORD_SETTINGS_REQUEST_CODE,
+                                flags = PendingIntent.FLAG_UPDATE_CURRENT
+                            ) {
+                                action = Intent.ACTION_APPLICATION_PREFERENCES
+                                putExtra(MainActivity.EXTRA_SETTINGS_TAB, MainActivity.SETTINGS_TAB_SYNC)
+                                putExtra(MainActivity.EXTRA_DISCORD_LOGIN, true)
+                            }
+                        )
+                }
+            }
+
+            DiscordPresence.Status.Connected -> {
+                DiscordPreferences.notifiedRejectedToken = ""
+                ServiceNotifications.discord.cancel(this)
+            }
+
+            DiscordPresence.Status.Connecting -> {
+                // A new token is being tried, so the old warning no longer applies.
+                if (DiscordPreferences.notifiedRejectedToken != discordTokenFingerprint(token)) {
+                    ServiceNotifications.discord.cancel(this)
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun discordTokenFingerprint(token: String) =
+        if (token.isEmpty()) "" else token.hashCode().toUInt().toString(16)
+
+    private fun maybeConfigureDiscordPresence() {
+        val enabled = DiscordPreferences.enabled && DiscordPreferences.token.isNotBlank() &&
+            !isDiscordPausedForMobileData
+        discordPresence.configure(
+            token = if (enabled) DiscordPreferences.token else null,
+            applicationId = DiscordPreferences.applicationId
+        )
+        if (enabled) updateDiscordPresence()
+    }
+
+    private val isDiscordPausedForMobileData
+        get() = DiscordPreferences.pauseOnMobileData && DiscordPresence.onMobileData.value
+
+    private fun updateDiscordPresence() {
+        if (!DiscordPreferences.enabled || isDiscordPausedForMobileData) return
+
+        val mediaItem = player.currentMediaItem
+        val title = player.mediaMetadata.title?.toString()
+
+        discordPresence.update(
+            if (mediaItem == null || title.isNullOrBlank() || !player.isPlaying) null
+            else DiscordPresence.Track(
+                id = mediaItem.mediaId,
+                title = title,
+                artist = player.mediaMetadata.artist?.toString(),
+                album = player.mediaMetadata.albumTitle?.toString(),
+                artworkUrl = mediaItem.mediaMetadata.artworkUri?.toString(),
+                positionMs = player.currentPosition,
+                durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
+                isLocal = mediaItem.isLocal
+            )
+        )
     }
 
     override fun shouldBeInvincible() = !player.shouldBePlaying
@@ -1176,6 +1314,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         ) {
             return
         }
+
+        updateDiscordPresence()
 
         val notification = notification()
 

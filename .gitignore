@@ -25,3 +25,6 @@ jniLibs/
 *.jks
 keystore.properties
 
+
+# Vertune's fixed debug key, so builds install over Vertune
+!app/debug.keystore
