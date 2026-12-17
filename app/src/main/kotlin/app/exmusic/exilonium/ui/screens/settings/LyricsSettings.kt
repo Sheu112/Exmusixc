@@ -1,6 +1,7 @@
 package app.exmusic.exilonium.ui.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -10,6 +11,7 @@ import app.exmusic.exilonium.R
 import app.exmusic.exilonium.preferences.PlayerPreferences
 import app.exmusic.exilonium.ui.screens.Route
 import app.exmusic.exilonium.ui.screens.player.LyricsSourcesDialog
+import app.exmusic.exilonium.utils.LyricsPrefetch
 import app.exmusic.exilonium.utils.LyricsSource
 
 @Route
@@ -64,6 +66,30 @@ fun LyricsSettings() = with(PlayerPreferences) {
                 text = stringResource(R.string.prioritize_word_synced_lyrics_description),
                 isChecked = prioritizeWordSyncedLyrics,
                 onCheckedChange = { prioritizeWordSyncedLyrics = it }
+            )
+        }
+
+        SettingsGroup(title = stringResource(R.string.offline)) {
+            val progress by LyricsPrefetch.progress.collectAsState()
+
+            SettingsEntry(
+                title = stringResource(
+                    if (progress?.running == true) R.string.download_all_lyrics_stop
+                    else R.string.download_all_lyrics
+                ),
+                text = progress?.let {
+                    stringResource(
+                        if (it.running) R.string.download_all_lyrics_progress
+                        else R.string.download_all_lyrics_done,
+                        it.done,
+                        it.total,
+                        it.withSynced
+                    )
+                } ?: stringResource(R.string.download_all_lyrics_description),
+                onClick = {
+                    if (progress?.running == true) LyricsPrefetch.cancel()
+                    else LyricsPrefetch.downloadLibrary()
+                }
             )
         }
     }

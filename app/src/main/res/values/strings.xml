@@ -465,4 +465,9 @@
     <string name="discord_application_id">Discord application ID</string>
     <string name="discord_application_id_description">Optional, needed to show album art. Create an application at discord.com/developers and paste its ID</string>
     <string name="discord_presence_warning">This logs in with your Discord account token, which is against Discord\'s Terms of Service and could get your account banned. Never share your token with anyone.</string>
+    <string name="download_all_lyrics">Download all lyrics</string>
+    <string name="download_all_lyrics_stop">Stop downloading lyrics</string>
+    <string name="download_all_lyrics_description">Save synced lyrics for every song in your library, so they work offline. Uses the sources above, word-by-word where available</string>
+    <string name="download_all_lyrics_progress">%1$d of %2$d songs checked, %3$d with synced lyrics</string>
+    <string name="download_all_lyrics_done">Done: %3$d of %2$d songs have synced lyrics (%1$d checked)</string>
 </resources>

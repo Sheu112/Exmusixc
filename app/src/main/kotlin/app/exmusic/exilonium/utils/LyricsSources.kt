@@ -149,6 +149,18 @@ object LyricsRepository {
 
     fun currentSource(mediaId: String): LyricsSource? = currentSources[mediaId]
 
+    /** Whether anything about this song's lyrics lookups is held in memory. */
+    fun isTracked(mediaId: String): Boolean =
+        cachedBySong.containsKey(mediaId) || statesBySong.containsKey(mediaId) || currentSources.containsKey(mediaId)
+
+    /** Drops what's held in memory for a song (used after background lyrics downloads). */
+    fun forget(mediaId: String) {
+        cachedBySong.remove(mediaId)
+        statesBySong.remove(mediaId)
+        currentSources.remove(mediaId)
+        manualSourceMediaIds.remove(mediaId)
+    }
+
     fun hasManualSource(mediaId: String): Boolean = mediaId in manualSourceMediaIds
 
     fun clearManualSource(mediaId: String) {
