@@ -231,6 +231,8 @@ fun Lyrics(
     var currentSource by remember(mediaId) {
         mutableStateOf(LyricsRepository.currentSource(mediaId))
     }
+    val sourceLabel = (currentSource ?: LyricsSource.fromSaved(lyrics?.source))?.label
+        ?: if (lyrics?.source == PICKED_LYRICS_SOURCE) stringResource(R.string.lyrics_source_picked) else null
     val scope = rememberCoroutineScope()
 
     val text = remember(lyrics, showSynchronizedLyrics) {
@@ -399,7 +401,8 @@ fun Lyrics(
                         songId = mediaId,
                         fixed = result.fixed ?: lyrics?.fixed.orEmpty(),
                         synced = result.synced ?: lyrics?.synced.orEmpty(),
-                        startTime = lyrics?.startTime
+                        startTime = lyrics?.startTime,
+                        source = if (result.synced != null) source.name else lyrics?.source
                     )
                     lyrics = updated
                     if (source == LyricsSource.YOUTUBE_MUSIC) {
@@ -473,7 +476,9 @@ fun Lyrics(
                         Lyrics(
                             songId = mediaId,
                             fixed = fixed,
-                            synced = synced
+                            synced = synced,
+                            startTime = lyrics?.startTime,
+                            source = if (synced != lyrics?.synced) PICKED_LYRICS_SOURCE else lyrics?.source
                         )
                     )
                 }
@@ -1053,6 +1058,16 @@ fun Lyrics(
                             }
                         }
                     }
+                    if (sourceLabel != null) item(key = "source", contentType = 2) {
+                        BasicText(
+                            text = stringResource(R.string.lyrics_from, sourceLabel),
+                            style = if (fullScreen) typography.xs.medium.color(Color.White.copy(alpha = 0.5f))
+                            else typography.xxs.center.medium.color(colorPalette.onOverlay.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 24.dp)
+                        )
+                    }
                     if (!fullScreen) item(key = "footer", contentType = 0) {
                         Spacer(modifier = Modifier.height(maxHeight * 0.55f))
                     }
@@ -1180,7 +1195,9 @@ private suspend fun fetchLyricsUpdate(
     return Lyrics(
         songId = mediaId,
         fixed = result.fixed.orEmpty(),
-        synced = result.synced.orEmpty()
+        synced = result.synced.orEmpty(),
+        startTime = currentLyrics?.startTime,
+        source = if (existingSynced != null) currentLyrics?.source else result.source?.name
     )
 }
 
@@ -1377,7 +1394,10 @@ private fun BoxScope.LyricsOverlayControls(
                                 MenuActionCard(
                                     icon = R.drawable.musical_notes,
                                     title = stringResource(R.string.lyrics_provider),
-                                    subtitle = currentSource?.label,
+                                    subtitle = (currentSource ?: LyricsSource.fromSaved(lyrics?.source))?.label
+                                        ?: if (lyrics?.source == PICKED_LYRICS_SOURCE) {
+                                            stringResource(R.string.lyrics_source_picked)
+                                        } else null,
                                     onClick = runMenuAction(onSwitchProvider),
                                     modifier = Modifier.weight(1f)
                                 )

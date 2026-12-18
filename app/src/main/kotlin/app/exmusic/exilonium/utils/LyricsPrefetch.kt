@@ -162,7 +162,8 @@ object LyricsPrefetch {
                 songId = request.id,
                 fixed = result.fixed?.takeIf { it.isNotBlank() } ?: saved?.fixed.orEmpty(),
                 synced = synced.orEmpty(),
-                startTime = saved?.startTime
+                startTime = saved?.startTime,
+                source = if (result.synced.isNullOrBlank()) saved?.source else result.source?.name
             )
         )
         return synced != null

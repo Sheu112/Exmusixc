@@ -127,6 +127,9 @@ enum class LyricsSource(
         fun serialize(sources: Collection<LyricsSource>): String =
             sources.joinToString(",") { it.name }
 
+        /** A saved Lyrics.source value back to a source; null for unknown or hand-picked. */
+        fun fromSaved(saved: String?): LyricsSource? = entries.firstOrNull { it.name == saved }
+
         fun currentOrder(): List<LyricsSource> = resolveOrder(PlayerPreferences.lyricsSourceOrder)
 
         fun currentEnabled(): Set<LyricsSource> =

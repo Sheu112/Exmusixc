@@ -47,6 +47,7 @@ import app.exmusic.exilonium.DatabaseInitializer.From14To15Migration
 import app.exmusic.exilonium.DatabaseInitializer.From22To23Migration
 import app.exmusic.exilonium.DatabaseInitializer.From23To24Migration
 import app.exmusic.exilonium.DatabaseInitializer.From32To33Migration
+import app.exmusic.exilonium.DatabaseInitializer.From33To34Migration
 import app.exmusic.exilonium.DatabaseInitializer.From8To9Migration
 import app.exmusic.exilonium.models.Album
 import app.exmusic.exilonium.models.Artist
@@ -94,7 +95,8 @@ object DatabaseDependency {
             From14To15Migration(),
             From22To23Migration(),
             From23To24Migration(),
-            From32To33Migration()
+            From32To33Migration(),
+            From33To34Migration()
         )
         .build()
 
@@ -1009,7 +1011,7 @@ interface DatabaseAccessor {
     @Query("UPDATE Lyrics SET startTime = NULL")
     fun resetAllLyricsOffsets()
 
-    @Query("UPDATE Lyrics SET fixed = NULL, synced = NULL")
+    @Query("UPDATE Lyrics SET fixed = NULL, synced = NULL, source = NULL")
     fun clearAllLyricsText()
 
     @Upsert
@@ -1059,7 +1061,7 @@ interface DatabaseAccessor {
         RelatedSongMap::class
     ],
     views = [SortedSongPlaylistMap::class],
-    version = 33,
+    version = 34,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -1375,6 +1377,18 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                 db.execSQL("DROP TABLE `Lyrics`")
                 db.execSQL("ALTER TABLE `Lyrics_new` RENAME TO `Lyrics`")
             }
+        }
+    }
+
+    /** Remembers which lyrics provider each song's synced lyrics came from. */
+    class From33To34Migration : Migration(33, 34) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val hasSource = db.query("PRAGMA table_info(`Lyrics`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                    .any { it == "source" }
+            }
+            if (!hasSource) db.execSQL("ALTER TABLE `Lyrics` ADD COLUMN `source` TEXT")
         }
     }
 }

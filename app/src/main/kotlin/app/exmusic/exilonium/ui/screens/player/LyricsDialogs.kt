@@ -271,6 +271,7 @@ fun LyricsOffsetDialog(
 }
 
 internal const val MANUAL_SYNC_TAG = "[re:exmusic-picked]"
+internal const val PICKED_LYRICS_SOURCE = "PICKED"
 
 @Composable
 fun PickLyricsDialog(

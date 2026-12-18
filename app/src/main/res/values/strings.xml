@@ -467,6 +467,8 @@
     <string name="discord_presence_warning">This logs in with your Discord account token, which is against Discord\'s Terms of Service and could get your account banned. Never share your token with anyone.</string>
     <string name="download_all_lyrics">Download all lyrics</string>
     <string name="lyrics_timing">Timing</string>
+    <string name="lyrics_from">Lyrics from %1$s</string>
+    <string name="lyrics_source_picked">Picked by you</string>
     <string name="lyrics_global_offset">Offset for all songs</string>
     <string name="lyrics_global_offset_description">Shift every song\'s synced lyrics earlier or later. Adds to each song\'s own offset</string>
     <string name="lyrics_global_offset_earlier">%1$s earlier for every song</string>
