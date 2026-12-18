@@ -389,13 +389,11 @@ internal fun WordSyncedLyricLine(
             style = textStyle.color(Color.White),
             modifier = riseModifier(
                 Modifier
-                    .graphicsLayer {
-                        compositingStrategy = if (isActive) {
-                            CompositingStrategy.Offscreen
-                        } else {
-                            CompositingStrategy.Auto
-                        }
-                    }
+                    // Always offscreen: the sweep below masks with DstIn, which needs its own layer.
+                    // It used to switch on only once the line became current, but the word clock
+                    // reaches a line's first word a few frames before the current line changes, so
+                    // that first frame was masked against the screen and the new line flickered.
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .then(roomModifier)
                     .drawWithContent {
                         val layout = textLayoutResult
