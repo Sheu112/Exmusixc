@@ -401,7 +401,9 @@ internal fun WordSyncedLyricLine(
                         val layout = textLayoutResult
                         val currentPos = currentPositionProvider()
                         if (layout == null || currentPos < minStartMs) return@drawWithContent
-                        if (!isActive && currentPos >= maxEndMs) return@drawWithContent
+                        // A finished line keeps its white layer after it stops being the current one.
+                        // Dropping it here made the line blink dim for a moment on every line change
+                        // while the base layer faded up from the unsung alpha.
                         if (currentPos >= maxEndMs) {
                             drawContent()
                             return@drawWithContent
