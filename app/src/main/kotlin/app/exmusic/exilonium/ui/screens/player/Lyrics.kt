@@ -535,8 +535,8 @@ fun Lyrics(
             lyricsState.sentences?.let {
                 SynchronizedLyrics(it.toImmutableList()) {
                     binder?.player?.let { player ->
-                        player.currentPosition + UPDATE_DELAY + lyricsState.offset -
-                            (lyrics?.startTime ?: 0L)
+                        player.currentPosition + UPDATE_DELAY + lyricsState.offset +
+                            PlayerPreferences.lyricsGlobalOffset - (lyrics?.startTime ?: 0L)
                     } ?: 0L
                 }
             }
@@ -879,7 +879,7 @@ fun Lyrics(
                             ) {
                                 haptic.performTickHaptic()
                                 binder?.player?.seekTo(
-                                    (sentence.startMs - lyricsState.offset + (lyrics?.startTime ?: 0L))
+                                    (sentence.startMs - lyricsState.offset - PlayerPreferences.lyricsGlobalOffset + (lyrics?.startTime ?: 0L))
                                         .coerceAtLeast(0L)
                                 )
                                 synchronizedLyrics.update()

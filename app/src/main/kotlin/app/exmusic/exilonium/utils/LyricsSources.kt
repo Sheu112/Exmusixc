@@ -171,6 +171,14 @@ object LyricsRepository {
         manualSourceMediaIds.remove(mediaId)
     }
 
+    /** Drops everything held in memory (used by "Fetch all lyrics again"). */
+    fun forgetAll() {
+        cachedBySong.clear()
+        statesBySong.clear()
+        currentSources.clear()
+        manualSourceMediaIds.clear()
+    }
+
     fun hasManualSource(mediaId: String): Boolean = mediaId in manualSourceMediaIds
 
     fun clearManualSource(mediaId: String) {

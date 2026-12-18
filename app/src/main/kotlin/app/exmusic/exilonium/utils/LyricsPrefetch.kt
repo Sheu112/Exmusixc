@@ -74,29 +74,51 @@ object LyricsPrefetch {
     @Synchronized
     fun downloadLibrary() {
         if (libraryJob?.isActive == true) return
-        libraryJob = scope.launch {
-            val songs = Database.songsByRowIdAsc().first()
-            mutableProgress.value = Progress(done = 0, total = songs.size, withSynced = 0, running = true)
+        startLibraryJob { runLibrary() }
+    }
 
-            coroutineScope {
-                songs.map { song ->
-                    async {
-                        slots.withPermit {
-                            val hasSynced = runCatching { fetch(song.toRequest()) }
-                                .onFailure { if (it is CancellationException) throw it else it.printStackTrace() }
-                                .getOrDefault(false)
-                            mutableProgress.update { progress ->
-                                progress?.copy(
-                                    done = progress.done + 1,
-                                    withSynced = progress.withSynced + if (hasSynced) 1 else 0
-                                )
-                            }
+    /**
+     * "Fetch all lyrics again": forgets every song's saved lyrics text (each song keeps its own
+     * offset) and downloads them all again. Stops a download that is already running first.
+     */
+    @Synchronized
+    fun refetchLibrary() {
+        val previous = libraryJob
+        previous?.cancel()
+        startLibraryJob {
+            previous?.join()
+            Database.clearAllLyricsText()
+            LyricsRepository.forgetAll()
+            runLibrary()
+        }
+    }
+
+    private fun startLibraryJob(block: suspend CoroutineScope.() -> Unit) {
+        libraryJob = scope.launch(block = block).also { job ->
+            job.invokeOnCompletion { mutableProgress.update { it?.copy(running = false) } }
+        }
+    }
+
+    private suspend fun runLibrary() {
+        val songs = Database.songsByRowIdAsc().first()
+        mutableProgress.value = Progress(done = 0, total = songs.size, withSynced = 0, running = true)
+
+        coroutineScope {
+            songs.map { song ->
+                async {
+                    slots.withPermit {
+                        val hasSynced = runCatching { fetch(song.toRequest()) }
+                            .onFailure { if (it is CancellationException) throw it else it.printStackTrace() }
+                            .getOrDefault(false)
+                        mutableProgress.update { progress ->
+                            progress?.copy(
+                                done = progress.done + 1,
+                                withSynced = progress.withSynced + if (hasSynced) 1 else 0
+                            )
                         }
                     }
-                }.awaitAll()
-            }
-        }.also { job ->
-            job.invokeOnCompletion { mutableProgress.update { it?.copy(running = false) } }
+                }
+            }.awaitAll()
         }
     }
 

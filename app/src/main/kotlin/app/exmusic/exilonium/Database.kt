@@ -1006,6 +1006,12 @@ interface DatabaseAccessor {
     @Upsert
     fun upsert(lyrics: Lyrics)
 
+    @Query("UPDATE Lyrics SET startTime = NULL")
+    fun resetAllLyricsOffsets()
+
+    @Query("UPDATE Lyrics SET fixed = NULL, synced = NULL")
+    fun clearAllLyricsText()
+
     @Upsert
     fun upsert(album: Album, songAlbumMaps: List<SongAlbumMap>)
 

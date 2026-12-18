@@ -181,7 +181,8 @@ fun LyricsOffsetDialog(
     onOffsetChange: (Long) -> Unit,
     onDismiss: () -> Unit,
     onSave: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String? = null
 ) = DefaultDialog(
     onDismiss = onDismiss,
     horizontalPadding = 20.dp,
@@ -210,7 +211,7 @@ fun LyricsOffsetDialog(
     )
 
     BasicText(
-        text = stringResource(R.string.set_lyrics_start_offset),
+        text = title ?: stringResource(R.string.set_lyrics_start_offset),
         style = typography.m.semiBold
     )
     Spacer(modifier = Modifier.height(12.dp))

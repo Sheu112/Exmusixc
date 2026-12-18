@@ -466,6 +466,17 @@
     <string name="discord_application_id_description">Optional, needed to show album art. Create an application at discord.com/developers and paste its ID</string>
     <string name="discord_presence_warning">This logs in with your Discord account token, which is against Discord\'s Terms of Service and could get your account banned. Never share your token with anyone.</string>
     <string name="download_all_lyrics">Download all lyrics</string>
+    <string name="lyrics_timing">Timing</string>
+    <string name="lyrics_global_offset">Offset for all songs</string>
+    <string name="lyrics_global_offset_description">Shift every song\'s synced lyrics earlier or later. Adds to each song\'s own offset</string>
+    <string name="lyrics_global_offset_earlier">%1$s earlier for every song</string>
+    <string name="lyrics_global_offset_later">%1$s later for every song</string>
+    <string name="reset_all_lyrics_offsets">Reset all lyrics offsets</string>
+    <string name="reset_all_lyrics_offsets_description">Set every song\'s own offset, and the offset for all songs, back to 0</string>
+    <string name="reset_all_lyrics_offsets_confirm">Reset the lyrics offset of every song back to 0?</string>
+    <string name="fetch_all_lyrics_again">Fetch all lyrics again</string>
+    <string name="fetch_all_lyrics_again_description">Delete every song\'s saved lyrics and download them again. Offsets are kept</string>
+    <string name="fetch_all_lyrics_again_confirm">Delete all saved lyrics and download them again? Songs without a match will have no lyrics until one is found</string>
     <string name="download_all_lyrics_stop">Stop downloading lyrics</string>
     <string name="download_all_lyrics_description">Save synced lyrics for every song in your library, so they work offline. Uses the sources above, word-by-word where available</string>
     <string name="download_all_lyrics_progress">%1$d of %2$d songs checked, %3$d with synced lyrics</string>
