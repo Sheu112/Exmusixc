@@ -204,8 +204,12 @@
     <string name="color_source_dynamic">Dynamic</string>
     <string name="color_source_material_you">Material You</string>
     <string name="color_source_custom">Custom</string>
-    <string name="aurora_from_theme">Aurora from theme color</string>
-    <string name="aurora_from_theme_description">Use your accent or custom color for the aurora instead of the album art</string>
+    <string name="aurora_colors">Aurora colors</string>
+    <string name="aurora_tilt">Move with the phone</string>
+    <string name="aurora_tilt_description">The aurora slides a little as you tilt your phone</string>
+    <string name="aurora_colors_album_cover">Album cover</string>
+    <string name="aurora_color">Aurora color</string>
+    <string name="aurora_color_description">The colour the aurora is made from</string>
     <string name="custom_color">Custom color</string>
     <string name="custom_color_description">Highlights: buttons, switches, the seek bar and the lyrics glow. Also tints the background</string>
     <string name="darkness">Darkness</string>

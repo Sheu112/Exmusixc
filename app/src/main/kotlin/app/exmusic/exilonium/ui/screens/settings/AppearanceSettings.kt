@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.toArgb
 import app.exmusic.exilonium.ui.components.themed.ColorPickerDialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import app.exmusic.core.ui.googleFontsAvailable
 import app.exmusic.core.ui.utils.isAtLeastAndroid13
 import app.exmusic.exilonium.R
 import app.exmusic.exilonium.preferences.AppearancePreferences
+import app.exmusic.exilonium.preferences.AuroraColors
 import app.exmusic.exilonium.preferences.PlayerPreferences
 import app.exmusic.exilonium.ui.screens.Route
 import app.exmusic.exilonium.utils.currentLocale
@@ -90,12 +92,45 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 onCheckedChange = { aurora = it }
             )
             AnimatedVisibility(visible = aurora) {
-                SwitchSettingsEntry(
-                    title = stringResource(R.string.aurora_from_theme),
-                    text = stringResource(R.string.aurora_from_theme_description),
-                    isChecked = auroraFromTheme,
-                    onCheckedChange = { auroraFromTheme = it }
-                )
+                Column {
+                    SwitchSettingsEntry(
+                        title = stringResource(R.string.aurora_tilt),
+                        text = stringResource(R.string.aurora_tilt_description),
+                        isChecked = auroraTilt,
+                        onCheckedChange = { auroraTilt = it }
+                    )
+                    EnumValueSelectorSettingsEntry(
+                        title = stringResource(R.string.aurora_colors),
+                        selectedValue = auroraColors,
+                        onValueSelect = { auroraColors = it },
+                        valueText = {
+                            when (it) {
+                                AuroraColors.AlbumCover -> stringResource(R.string.aurora_colors_album_cover)
+                                AuroraColors.Custom -> stringResource(R.string.aurora_color)
+                            }
+                        }
+                    )
+                    AnimatedVisibility(visible = auroraColors == AuroraColors.Custom) {
+                        var pickingAurora by rememberSaveable { mutableStateOf(false) }
+                        SettingsEntry(
+                            title = stringResource(R.string.aurora_color),
+                            text = stringResource(R.string.aurora_color_description),
+                            onClick = { pickingAurora = true },
+                            trailingContent = {
+                                Spacer(
+                                    modifier = Modifier
+                                        .background(color = Color(auroraColor), shape = thumbnailRoundness.shape)
+                                        .size(36.dp)
+                                )
+                            }
+                        )
+                        if (pickingAurora) ColorPickerDialog(
+                            initial = Color(auroraColor),
+                            onDismiss = { pickingAurora = false },
+                            onDone = { auroraColor = it.toArgb() }
+                        )
+                    }
+                }
             }
         }
         SettingsGroup(title = stringResource(R.string.shapes)) {

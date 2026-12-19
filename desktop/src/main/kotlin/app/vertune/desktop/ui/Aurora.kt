@@ -58,13 +58,19 @@ private const val DOWNSCALE = 8f
 @Composable
 fun AuroraBackground(artworkUrl: String?, fallbackColor: Color, modifier: Modifier = Modifier, animate: Boolean = true, scrim: Float = 0.3f) {
     var artSwatches by remember { mutableStateOf<List<Color>>(emptyList()) }
-    val fromTheme by Settings.auroraFromTheme.flow.collectAsState()
+    val auroraColors by Settings.auroraColors.flow.collectAsState()
+    val auroraColor by Settings.auroraColor.flow.collectAsState()
+    val fromTheme = auroraColors == Settings.AuroraColors.Custom
     LaunchedEffect(artworkUrl, fromTheme) {
         artSwatches = if (artworkUrl == null || fromTheme) emptyList()
         else withContext(Dispatchers.IO) { runCatching { artworkSwatches(artworkUrl) }.getOrDefault(emptyList()) }
     }
     val accent = LocalPalette.current.accent
-    val swatches = if (fromTheme || artworkUrl == null) themeSwatches(accent) else artSwatches
+    val swatches = when {
+        fromTheme -> themeSwatches(Color(auroraColor))
+        artworkUrl == null -> themeSwatches(accent)
+        else -> artSwatches
+    }
 
     val anim = tween<Color>(durationMillis = 1000)
     val dominant = swatches.getOrNull(0) ?: fallbackColor

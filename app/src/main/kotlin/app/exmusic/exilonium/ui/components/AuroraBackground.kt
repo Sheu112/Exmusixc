@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import androidx.palette.graphics.Palette
 import app.exmusic.exilonium.utils.thumbnail
 import coil3.SingletonImageLoader
 import coil3.asDrawable
@@ -57,10 +56,14 @@ import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 private const val PALETTE_THUMBNAIL_SIZE = 200
-private const val PALETTE_MAXIMUM_COLOR_COUNT = 16
 private const val NOISE_SIZE = 64
 private const val NOISE_ALPHA = 0.02f
-private val BLUR_RADIUS = 120.dp
+// Same look as the Mac: a lighter blur and smaller blobs keep separate patches of strong colour
+private val BLUR_RADIUS = 90.dp
+private const val SCRIM_ALPHA = 0.3f
+
+// How far tilting the phone slides the blobs, as a share of the canvas, at a full 90° tilt
+private const val TILT_SHIFT = 0.12f
 
 // A full cycle of the drift takes over half a minute, so at display rate consecutive frames differ
 // by a fraction of a pixel - each one paying for a fullscreen blur. Snapping the drivers to steps
@@ -88,11 +91,11 @@ fun AuroraBackground(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    var palette by remember { mutableStateOf<Palette?>(null) }
+    var artSwatches by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     LaunchedEffect(artworkUri) {
         if (artworkUri == null) {
-            palette = null
+            artSwatches = emptyList()
             return@LaunchedEffect
         }
 
@@ -106,29 +109,20 @@ fun AuroraBackground(
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image
         val bitmap = image?.asDrawable(resources)?.toBitmap()
 
-        if (bitmap != null) palette = withContext(Dispatchers.Default) {
-            Palette
-                .from(bitmap)
-                .maximumColorCount(PALETTE_MAXIMUM_COLOR_COUNT)
-                .generate()
-        }
-    }
-
-    // The most populated swatches read closer to the artwork than vibrant/muted ever does
-    val swatches = remember(palette) {
-        palette?.swatches?.sortedByDescending { it.population }.orEmpty()
+        if (bitmap != null) artSwatches = withContext(Dispatchers.Default) { artworkSwatches(bitmap) }
     }
 
     // "Aurora from theme color": shades of the accent (or Custom colour) instead of the artwork's
-    val theme = if (app.exmusic.exilonium.preferences.AppearancePreferences.auroraFromTheme)
-        themeSwatches(app.exmusic.core.ui.LocalAppearance.current.colorPalette.accent) else null
+    val theme = if (app.exmusic.exilonium.preferences.AppearancePreferences.auroraColors ==
+        app.exmusic.exilonium.preferences.AuroraColors.Custom
+    ) themeSwatches(Color(app.exmusic.exilonium.preferences.AppearancePreferences.auroraColor)) else null
 
-    val dominant = theme?.get(0) ?: swatches.getOrNull(0)?.rgb
-        ?: palette?.getDominantColor(fallbackColor.toArgb())
-        ?: fallbackColor.toArgb()
-    val secondary = theme?.get(1) ?: swatches.getOrNull(1)?.rgb ?: dominant
-    val tertiary = theme?.get(2) ?: swatches.getOrNull(2)?.rgb ?: secondary
-    val quaternary = theme?.get(3) ?: swatches.getOrNull(3)?.rgb ?: tertiary
+    val swatches = theme ?: artSwatches
+    val dominant = swatches.getOrNull(0) ?: fallbackColor.toArgb()
+    val secondary = swatches.getOrNull(1) ?: dominant
+    val tertiary = swatches.getOrNull(2) ?: secondary
+    val quaternary = swatches.getOrNull(3) ?: tertiary
+    val tilt = rememberTilt(enabled = animate && app.exmusic.exilonium.preferences.AppearancePreferences.auroraTilt)
 
     val color1 by animateColorAsState(
         targetValue = Color(dominant),
@@ -220,6 +214,9 @@ fun AuroraBackground(
                     rotationZ = rotation.value
                     scaleX = AURORA_DOWNSCALE * 1.4f
                     scaleY = AURORA_DOWNSCALE * 1.4f
+                    // Tilting the phone slides the whole glow; moving a finished layer doesn't redo the blur
+                    translationX = tilt.x * size.width * AURORA_DOWNSCALE * TILT_SHIFT
+                    translationY = tilt.y * size.height * AURORA_DOWNSCALE * TILT_SHIFT
                 }
         ) {
             val width = size.width
@@ -229,25 +226,25 @@ fun AuroraBackground(
 
             drawBlob(
                 color = color2,
-                radius = width * 0.6f,
+                radius = width * 0.42f,
                 center = Offset(x = width * move1.value, y = height * move2.value),
                 alpha = 0.7f
             )
             drawBlob(
                 color = color3,
-                radius = width * 0.7f,
+                radius = width * 0.48f,
                 center = Offset(x = width * (1 - move2.value), y = height * move3.value),
                 alpha = 0.6f
             )
             drawBlob(
                 color = color4,
-                radius = width * 0.5f,
+                radius = width * 0.36f,
                 center = Offset(x = width * move3.value, y = height * (1 - move1.value)),
                 alpha = 0.7f
             )
             drawBlob(
                 color = color1,
-                radius = width * 0.8f,
+                radius = width * 0.5f,
                 center = Offset(x = width * 0.2f, y = height * 0.8f),
                 alpha = 0.6f
             )
@@ -256,7 +253,7 @@ fun AuroraBackground(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(fallbackColor.copy(alpha = 0.45f))
+                .background(fallbackColor.copy(alpha = SCRIM_ALPHA))
         )
 
         // Dithers the blurred gradients, which would otherwise band on 8-bit displays
@@ -338,4 +335,64 @@ private fun themeSwatches(accent: Color): List<Int> {
         android.graphics.Color.HSVToColor(floatArrayOf((h + 25f) % 360f, s * 0.8f, (v * 1.1f).coerceAtMost(1f))),
         android.graphics.Color.HSVToColor(floatArrayOf((h + 335f) % 360f, s, v * 0.8f))
     )
+}
+
+/**
+ * The artwork's most common colours, most common first, like the Mac: pixels are sorted into 64
+ * rough colour boxes and the 4 fullest boxes' averages are kept. Stronger than Palette's swatches,
+ * which blend similar colours into more muted ones.
+ */
+private fun artworkSwatches(bitmap: Bitmap): List<Int> {
+    class Bucket(var count: Int = 0, var r: Long = 0, var g: Long = 0, var b: Long = 0)
+    val buckets = HashMap<Int, Bucket>()
+    val step = maxOf(1, minOf(bitmap.width, bitmap.height) / 64)
+    for (y in 0 until bitmap.height step step) for (x in 0 until bitmap.width step step) {
+        val rgb = bitmap.getPixel(x, y)
+        val r = (rgb shr 16) and 0xff
+        val g = (rgb shr 8) and 0xff
+        val b = rgb and 0xff
+        val bucket = buckets.getOrPut((r / 64) * 16 + (g / 64) * 4 + (b / 64)) { Bucket() }
+        bucket.count++
+        bucket.r += r
+        bucket.g += g
+        bucket.b += b
+    }
+    return buckets.values.sortedByDescending { it.count }.take(4).map {
+        android.graphics.Color.rgb((it.r / it.count).toInt(), (it.g / it.count).toInt(), (it.b / it.count).toInt())
+    }
+}
+
+/**
+ * How far the phone is tilted, -1..1 on each axis, from the gravity sensor (the accelerometer on
+ * phones without one), eased with a soft spring so the glow lags and settles like it has weight.
+ * The sensor is only listened to while [enabled].
+ */
+@Composable
+private fun rememberTilt(enabled: Boolean): Offset {
+    val context = LocalContext.current
+    var target by remember { mutableStateOf(Offset.Zero) }
+    androidx.compose.runtime.DisposableEffect(enabled) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val sensor = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
+            ?: manager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val g = android.hardware.SensorManager.GRAVITY_EARTH
+                // Rounded to 1% steps so tiny jitters don't redraw anything
+                val x = (-event.values[0] / g).coerceIn(-1f, 1f)
+                val y = ((event.values[1] / g) - 0.6f).coerceIn(-1f, 1f) // 0.6: a phone held at a normal angle
+                val next = Offset((x * 100).toInt() / 100f, (y * 100).toInt() / 100f)
+                if (next != target) target = next
+            }
+
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        if (enabled && sensor != null) manager.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        else target = Offset.Zero
+        onDispose { manager?.unregisterListener(listener) }
+    }
+    val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.7f, stiffness = 40f)
+    val x by androidx.compose.animation.core.animateFloatAsState(target.x, spec, label = "tiltX")
+    val y by androidx.compose.animation.core.animateFloatAsState(target.y, spec, label = "tiltY")
+    return Offset(x, y)
 }

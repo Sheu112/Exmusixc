@@ -294,9 +294,23 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
             Settings.aurora.value = it
         }
         if (aurora) {
-            val fromTheme = Setting(Settings.auroraFromTheme)
-            SwitchSettingsEntry("Aurora from theme color", "Use your accent or custom color for the aurora instead of the album art", fromTheme) {
-                Settings.auroraFromTheme.value = it
+            val auroraColors = Setting(Settings.auroraColors)
+            EnumSettingsEntry("Aurora colors", auroraColors, { Settings.auroraColors.value = it }, valueText = {
+                when (it) {
+                    Settings.AuroraColors.AlbumCover -> "Album cover"
+                    Settings.AuroraColors.Custom -> "Aurora color"
+                }
+            })
+            if (auroraColors == Settings.AuroraColors.Custom) {
+                val auroraColor = Setting(Settings.auroraColor)
+                var pickingAurora by remember { mutableStateOf(false) }
+                SettingsEntry(
+                    title = "Aurora color",
+                    text = "The colour the aurora is made from",
+                    onClick = { pickingAurora = true },
+                    trailing = { Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(auroraColor))) }
+                )
+                if (pickingAurora) ColorPickerDialog(Color(auroraColor), { pickingAurora = false }) { Settings.auroraColor.value = it.toArgb() }
             }
         }
     }
