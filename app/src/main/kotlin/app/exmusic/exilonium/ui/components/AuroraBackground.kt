@@ -387,7 +387,7 @@ private fun rememberTilt(enabled: Boolean): Offset {
 
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
         }
-        if (enabled && sensor != null) manager.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        if (enabled && sensor != null) manager?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
         else target = Offset.Zero
         onDispose { manager?.unregisterListener(listener) }
     }
