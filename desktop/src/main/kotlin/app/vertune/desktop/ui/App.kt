@@ -74,7 +74,7 @@ fun App(nav: Navigator, @Suppress("UNUSED_PARAMETER") logo: Painter, window: jav
             )
         ) {
           Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().auroraGlow(palette, auroraEnabled())) {
+            Column(Modifier.fillMaxSize().auroraGlow(palette, auroraEnabled(), frame = true)) {
                 Row(Modifier.weight(1f)) {
                     Rail(nav)
                     Box(Modifier.weight(1f).fillMaxHeight()) {

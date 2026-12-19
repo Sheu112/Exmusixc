@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,13 +94,30 @@ private fun SongGrid(tracks: List<app.vertune.desktop.data.Track>, nav: Navigato
 fun QuickPicksScreen(nav: Navigator) {
     val source by Settings.quickPicksSource.flow.collectAsState()
     val related = rememberLoad(source) { withContext(Dispatchers.IO) { loadQuickPicks(source) } }
+    val local = rememberLocalHome()
+    val picks = (related as? LoadState.Done)?.value?.songs?.mapNotNull { it.toTrack() }.orEmpty()
     LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        item { Header(str("quick_picks", "Quick picks")) }
+        item {
+            // Dusk: a Play button under the title plays all of the quick picks.
+            Header(str("quick_picks", "Quick picks")) {
+                Spacer(Modifier.weight(1f))
+                if (picks.isNotEmpty()) SecondaryTextButton(str("play", "Play"), { PlayerController.play(picks) })
+            }
+        }
         item {
             related.Show { r ->
                 Column(pagePadding) {
                     val songs = r.songs?.mapNotNull { it.toTrack() }.orEmpty()
                     if (songs.isNotEmpty()) SongGrid(songs, nav)
+                }
+            }
+        }
+        if (local.speedDial.isNotEmpty()) item { SpeedDialSection(local.speedDial) }
+        if (local.keepListening.isNotEmpty()) item { KeepListeningSection(local.keepListening, nav) }
+        item {
+            (related as? LoadState.Done)?.value?.let { r ->
+                Column(pagePadding) {
+                    val songs = r.songs?.mapNotNull { it.toTrack() }.orEmpty()
                     r.albums?.takeIf { it.isNotEmpty() }?.let { albums ->
                         SectionTitle("Related albums", Modifier.padding(start = 8.dp))
                         TileRow(albums) { AlbumTile(it, nav) }
@@ -112,7 +130,7 @@ fun QuickPicksScreen(nav: Navigator) {
                         SectionTitle("Recommended playlists", Modifier.padding(start = 8.dp))
                         TileRow(playlists) { YtPlaylistTile(it, nav) }
                     }
-                    if (songs.isEmpty() && r.albums.isNullOrEmpty()) Message("Play some music and your quick picks show up here.")
+                    if (songs.isEmpty() && r.albums.isNullOrEmpty() && local.speedDial.isEmpty()) Message("Play some music and your quick picks show up here.")
                 }
             }
         }

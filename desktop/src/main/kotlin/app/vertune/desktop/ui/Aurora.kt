@@ -1,5 +1,11 @@
 package app.vertune.desktop.ui
 
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -112,23 +118,42 @@ private fun State<Float>.stepped(step: Float): State<Float> {
 
 /**
  * The app's background: [Palette.background0] with, while aurora is on, two soft accent glows
- * from the top-right and bottom-left corners (static: it sits behind every page).
+ * from the window's top-right and bottom-left corners (static: it sits behind every page). The glows
+ * are placed by the window, not the element, so pages drawn over the main background line up with it.
  */
-fun Modifier.auroraGlow(palette: Palette, enabled: Boolean) = drawWithCache {
-    val alpha = if (palette.isDark) 0.25f else 0.12f
-    val radius = size.maxDimension * 0.85f
-    val primaryCenter = Offset(size.width, 0f)
-    val secondaryCenter = Offset(0f, size.height)
-    val secondaryRadius = radius * 0.7f
-    val primary = Brush.radialGradient(listOf(palette.accent.copy(alpha = alpha), Color.Transparent), primaryCenter, radius)
-    val secondary = Brush.radialGradient(listOf(palette.accent.copy(alpha = alpha * 0.6f), Color.Transparent), secondaryCenter, secondaryRadius)
-    onDrawBehind {
-        drawRect(palette.background0)
-        if (enabled) {
-            drawCircle(primary, radius, primaryCenter)
-            drawCircle(secondary, secondaryRadius, secondaryCenter)
+fun Modifier.auroraGlow(palette: Palette, enabled: Boolean, frame: Boolean = false) = composed {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    onGloballyPositioned {
+        origin = it.positionInRoot()
+        if (frame) {
+            GlowFrame.origin = origin
+            GlowFrame.size = it.size.toSize()
+        }
+    }.drawWithCache {
+        // Glows are laid out over the main background's area (the "frame"), so a page drawn on top lines up with it.
+        val area = if (GlowFrame.size == Size.Zero) size else GlowFrame.size
+        val shift = origin - GlowFrame.origin
+        val alpha = if (palette.isDark) 0.25f else 0.12f
+        val radius = area.maxDimension * 0.85f
+        val primaryCenter = Offset(area.width, 0f) - shift
+        val secondaryCenter = Offset(0f, area.height) - shift
+        val secondaryRadius = radius * 0.7f
+        val primary = Brush.radialGradient(listOf(palette.accent.copy(alpha = alpha), Color.Transparent), primaryCenter, radius)
+        val secondary = Brush.radialGradient(listOf(palette.accent.copy(alpha = alpha * 0.6f), Color.Transparent), secondaryCenter, secondaryRadius)
+        onDrawBehind {
+            drawRect(palette.background0)
+            if (enabled) {
+                // Rects, not circles: a circle centred off this element would paint outside its bounds.
+                drawRect(primary)
+                drawRect(secondary)
+            }
         }
     }
+}
+
+private object GlowFrame {
+    var origin by mutableStateOf(Offset.Zero)
+    var size by mutableStateOf(Size.Zero)
 }
 
 /** Whether the aurora look is on (Settings → Appearance), the phone's default being on. */
