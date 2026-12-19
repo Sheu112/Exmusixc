@@ -275,6 +275,10 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
                 Settings.Darkness.PureBlack -> str("darkness_pureblack", "Pure black")
             }
         })
+        val aurora = Setting(Settings.aurora)
+        SwitchSettingsEntry("Aurora", "Soft glow from the album art behind the app and the player", aurora) {
+            Settings.aurora.value = it
+        }
     }
 
     SettingsGroup(str("shapes", "Shapes")) {
@@ -714,6 +718,11 @@ private fun LyricsSettingsGroup() = SettingsGroup(str("lyrics", "Lyrics")) {
     val progress by app.vertune.desktop.player.LyricsLoader.progress.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
     var confirmRefetch by remember { mutableStateOf(false) }
+    val blur = Setting(Settings.lyricsBlur)
+
+    SwitchSettingsEntry("Blur lyrics", "Blur the lines away from the one being sung in full-screen lyrics", blur) {
+        Settings.lyricsBlur.value = it
+    }
 
     SliderSettingsEntry(
         title = "Offset for all songs",

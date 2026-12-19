@@ -57,6 +57,9 @@ class Navigator {
     /** The full "now playing" screen, opened from the player bar. */
     var showPlayer by mutableStateOf(false)
 
+    /** Dusk's full-screen lyrics, opened from the player. */
+    var showLyrics by mutableStateOf(false)
+
     /** When set, the "Add to playlist" picker is shown for this song. */
     var addToPlaylist by mutableStateOf<Track?>(null)
 

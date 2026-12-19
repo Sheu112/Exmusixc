@@ -102,11 +102,15 @@ private fun NowPlayingContent(nav: Navigator) {
     val repeat by PlayerController.repeat.collectAsState()
     val layout by Settings.playerLayout.flow.collectAsState()
     val t = track ?: return
+    val aurora = auroraEnabled()
 
+    Box(Modifier.fillMaxSize()) {
+    // Dusk's aurora: the album art's colours drifting behind the whole player.
+    if (aurora) AuroraBackground(t.thumbnailSized(200), palette.background1)
+    else Box(Modifier.fillMaxSize().background(palette.background1))
     Column(
         Modifier
             .fillMaxSize()
-            .background(palette.background1)
             // Swallow clicks so they don't reach the page underneath.
             .clickable(remember { MutableInteractionSource() }, indication = null) {}
     ) {
@@ -118,7 +122,7 @@ private fun NowPlayingContent(nav: Navigator) {
                 )
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 48.dp, vertical = 24.dp)) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        CoverWithLyrics(t, minOf(maxWidth, maxHeight, 640.dp))
+                        CoverWithLyrics(t, minOf(maxWidth, maxHeight, 640.dp), nav)
                     }
                     Spacer(Modifier.width(48.dp))
                     Box(Modifier.weight(1f).fillMaxHeight().widthIn(max = 560.dp), contentAlignment = Alignment.Center) {
@@ -132,21 +136,27 @@ private fun NowPlayingContent(nav: Navigator) {
             if (nav.showQueue) QueuePanel(nav)
         }
 
-        // The phone's bar under the player: loop the song, open the queue, more options.
+        // Dusk's bar under the player: lyrics and looping the song, the queue, more options.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .background(palette.background2)
+                .background(if (aurora) Color.Transparent else palette.background2)
                 .padding(horizontal = 12.dp)
         ) {
-            if (layout == Settings.PlayerLayout.New) AppIconButton(
-                "infinite",
-                if (repeat == PlayerController.Repeat.One) palette.text else palette.textDisabled,
-                { PlayerController.setTrackLoop(repeat != PlayerController.Repeat.One) },
-                Modifier.align(Alignment.CenterStart),
-                size = 20.dp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                AppIconButton("lyrics", palette.text, { nav.showLyrics = true }, size = 20.dp)
+                if (layout == Settings.PlayerLayout.New) AppIconButton(
+                    "infinite",
+                    if (repeat == PlayerController.Repeat.One) palette.text else palette.textDisabled,
+                    { PlayerController.setTrackLoop(repeat != PlayerController.Repeat.One) },
+                    size = 20.dp
+                )
+            }
             AppIconButton(
                 if (nav.showQueue) "chevron_down" else "chevron_up",
                 palette.text,
@@ -155,6 +165,70 @@ private fun NowPlayingContent(nav: Navigator) {
                 size = 18.dp
             )
             PlayerMenuButton(t, nav, Modifier.align(Alignment.CenterEnd))
+        }
+    }
+    AnimatedVisibility(nav.showLyrics, enter = fadeIn(), exit = fadeOut()) { FullscreenLyrics(t, nav) }
+    }
+}
+
+// ---------------------------------------------------------------- Full-screen lyrics
+
+/**
+ * Dusk's full-screen lyrics (the phone's LyricsDialog): the song at the top, the lyrics big and
+ * left-aligned over the aurora, and the seek bar and controls underneath. Esc or the arrow closes it.
+ */
+@Composable
+private fun FullscreenLyrics(t: Track, nav: Navigator) {
+    val palette = LocalPalette.current
+    val playing by PlayerController.isPlaying.collectAsState()
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {}) {
+        if (auroraEnabled()) AuroraBackground(t.thumbnailSized(200), palette.background0)
+        else Box(Modifier.fillMaxSize().background(palette.background0))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(start = 40.dp, end = 24.dp, top = TITLE_BAR_HEIGHT + 16.dp, bottom = 8.dp)
+            ) {
+                Thumbnail(t.thumbnailSized(200), 56.dp, RoundedCornerShape(10.dp), fallback = t.thumbnailFallback())
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(t.title, style = Type.m.bold.color(Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(
+                        t.artists.orEmpty(),
+                        style = Type.s.medium.color(Color.White.copy(alpha = 0.7f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                AppIconButton("chevron_down", Color.White, { nav.showLyrics = false }, size = 22.dp)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { LyricsOverlay(t, fullScreen = true) }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp).padding(bottom = 20.dp)
+            ) {
+                Box(Modifier.widthIn(max = 720.dp)) {
+                    CompositionLocalProvider(LocalPalette provides palette.copy(text = Color.White, background2 = Color.White.copy(alpha = 0.2f))) {
+                        PlayerSeekBar()
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    AppIconButton("play_skip_back", Color.White, { PlayerController.previous() }, size = 26.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .clickable { PlayerController.togglePlay() }
+                    ) {
+                        AppIcon(if (playing) "pause" else "play", Color.White, size = 28.dp)
+                    }
+                    AppIconButton("play_skip_forward", Color.White, { PlayerController.next() }, size = 26.dp)
+                }
+            }
         }
     }
 }
@@ -277,7 +351,7 @@ private fun ClassicControls(t: Track, nav: Navigator) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(radius))
-                    .clickable(onClick = PlayerController::togglePlay)
+                    .clickable { PlayerController.togglePlay() }
                     .background(palette.background2)
                     .size(64.dp)
             ) {
@@ -308,7 +382,7 @@ private fun PlayButton(radius: Dp, modifier: Modifier) {
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(RoundedCornerShape(radius))
-            .clickable(onClick = PlayerController::togglePlay)
+            .clickable { PlayerController.togglePlay() }
             .background(palette.accent)
     ) {
         if (loading) CircularProgressIndicator(color = palette.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
@@ -351,23 +425,20 @@ private fun BigIconButton(icon: String, onClick: (() -> Unit)?, modifier: Modifi
 // ---------------------------------------------------------------- Cover and lyrics
 
 @Composable
-private fun CoverWithLyrics(t: Track, size: Dp) {
-    val showLyrics by Settings.showLyrics.flow.collectAsState()
+private fun CoverWithLyrics(t: Track, size: Dp, nav: Navigator) {
+    // Like Dusk on the phone: clicking the cover opens the full-screen lyrics.
     Box(
         Modifier
             .size(size)
             .clip(Dimens.thumbnailShape)
-            .clickable(remember { MutableInteractionSource() }, indication = null) {
-                Settings.showLyrics.value = !showLyrics
-            }
+            .clickable(remember { MutableInteractionSource() }, indication = null) { nav.showLyrics = true }
     ) {
         Thumbnail(t.thumbnailSized(1200), size, Dimens.thumbnailShape, fallback = t.thumbnailFallback())
-        AnimatedVisibility(showLyrics, enter = fadeIn(), exit = fadeOut()) { LyricsOverlay(t) }
     }
 }
 
 @Composable
-private fun LyricsOverlay(t: Track) {
+private fun LyricsOverlay(t: Track, fullScreen: Boolean = false) {
     val palette = LocalPalette.current
     val lyrics by produceState<Library.SavedLyrics?>(null, t.id) {
         value = null
@@ -414,7 +485,10 @@ private fun LyricsOverlay(t: Track) {
     val synced = wantsSynced && !(chosenMode == null && noTimedLyrics)
     val missing = lyrics != null && (if (synced) lines == null && words == null else lyrics?.fixed.isNullOrBlank())
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().let { if (fullScreen) it else it.background(Color.Black.copy(alpha = 0.75f)) },
+        contentAlignment = Alignment.Center
+    ) {
         val height = maxHeight
         when {
             lyrics == null -> Loading()
@@ -424,8 +498,24 @@ private fun LyricsOverlay(t: Track) {
                 style = Type.xs.medium.color(Color.White).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(0.4f)).padding(8.dp)
             )
+            fullScreen && synced && (words != null || lines != null) -> {
+                val dusk = remember(words, lines) { words?.toDuskLines() ?: lines.orEmpty().toDuskLines() }
+                val lead = lyricsLead(startTime)
+                DuskLyricsList(
+                    lines = dusk,
+                    lead = lead,
+                    wordSync = words != null,
+                    onSeek = { PlayerController.seekTo((it - lead).coerceAtLeast(0L)) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             synced && words != null -> WordSyncedLyrics(words, height, startTime)
             synced && lines != null -> SyncedLyrics(lines, height, startTime)
+            fullScreen -> BasicText(
+                lyrics?.fixed.orEmpty(),
+                style = Type.xxl.bold.color(Color.White),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 32.dp, horizontal = 50.dp)
+            )
             else -> BasicText(
                 lyrics?.fixed.orEmpty(),
                 style = lyricsText().color(Color.White).copy(textAlign = TextAlign.Center),
@@ -443,11 +533,11 @@ private fun LyricsOverlay(t: Track) {
         if (sourceLabel != null) BasicText(
             "Lyrics from $sourceLabel",
             style = Type.xxs.medium.color(Color.White.copy(alpha = 0.6f)),
-            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp)
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = if (fullScreen) 50.dp else 16.dp, vertical = 14.dp)
         )
 
         // The phone's lyrics menu: switch between synced and plain, or search online.
-        Box(Modifier.align(Alignment.BottomEnd)) {
+        Box(Modifier.align(if (fullScreen) Alignment.TopEnd else Alignment.BottomEnd).padding(end = if (fullScreen) 20.dp else 0.dp)) {
             var menu by remember { mutableStateOf(false) }
             AppIconButton("ellipsis_horizontal", Color.White, { menu = true }, size = 20.dp)
             DarkMenu(menu, { menu = false }) {

@@ -78,7 +78,9 @@ object Settings {
 
     val colorSource = enum("appearance.colorSource", ColorSource.Dynamic)
     val colorMode = enum("appearance.colorMode", ColorMode.Dark)
-    val darkness = enum("appearance.darkness", Darkness.AMOLED)
+    val darkness = enum("appearance.darkness", Darkness.Normal)
+    /** Dusk's aurora look: drifting album-art colours behind the player and soft glows on every page. */
+    val aurora = boolean("appearance.aurora", true)
     val thumbnailRoundness = enum("appearance.thumbnailRoundness", ThumbnailRoundness.Medium)
     val fontFamily = enum("appearance.fontFamily", FontFamily.Poppins)
     val applyFontPadding = boolean("appearance.applyFontPadding", false)
@@ -101,6 +103,8 @@ object Settings {
     val showWordLyrics = boolean("player.showWordLyrics", true)
     /** Synced lyrics keep the current line in view (true) or can be scrolled freely (false). */
     val lyricsFollowLine = boolean("player.lyricsFollowLine", true)
+    /** Blur the lines away from the current one in the full-screen lyrics, like the phone. */
+    val lyricsBlur = boolean("player.lyricsBlur", true)
     /** Lyrics text size in points (picked in the lyrics menu). */
     /** Extra lead for synced lyrics in ms, set from the lyrics menu (positive shows them earlier). */
     val lyricsTimingMs = long("lyricsTimingMs", 0L)

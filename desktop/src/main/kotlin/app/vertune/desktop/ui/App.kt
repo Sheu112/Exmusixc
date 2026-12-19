@@ -74,7 +74,7 @@ fun App(nav: Navigator, @Suppress("UNUSED_PARAMETER") logo: Painter, window: jav
             )
         ) {
           Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().background(palette.background0)) {
+            Column(Modifier.fillMaxSize().auroraGlow(palette, auroraEnabled())) {
                 Row(Modifier.weight(1f)) {
                     Rail(nav)
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -146,7 +146,7 @@ private fun Content(nav: Navigator) {
         modifier = Modifier.fillMaxSize()
     ) { r ->
         holder.SaveableStateProvider(r.toString()) {
-            Box(Modifier.fillMaxSize().background(LocalPalette.current.background0)) {
+            Box(Modifier.fillMaxSize().auroraGlow(LocalPalette.current, auroraEnabled())) {
                 when (val screen = r.screen) {
                     is Screen.Home -> when (screen.tab) {
                         HomeTab.QuickPicks -> QuickPicksScreen(nav)
