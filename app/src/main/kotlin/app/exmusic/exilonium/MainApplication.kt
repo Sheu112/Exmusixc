@@ -240,7 +240,8 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
             sampleBitmap = sampleBitmap,
             applyFontPadding = applyFontPadding,
-            thumbnailRoundness = thumbnailRoundness.dp
+            thumbnailRoundness = thumbnailRoundness.dp,
+            customAccentColor = Color(customAccent)
         )
 
         SystemBarAppearance(palette = appearance.colorPalette)

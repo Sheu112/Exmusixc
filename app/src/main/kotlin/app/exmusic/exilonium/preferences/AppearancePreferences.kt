@@ -32,6 +32,9 @@ object AppearancePreferences : GlobalPreferencesHolder() {
         }
     )
     var aurora by boolean(true)
+
+    /** The colour picked for the Custom colour source (ARGB); Dusk purple to start with. */
+    var customAccent by int(0xFF8C52FF.toInt())
     var thumbnailRoundness by enum(ThumbnailRoundness.Medium)
     var fontFamily by enum(BuiltInFontFamily.Poppins)
     var applyFontPadding by boolean(false)

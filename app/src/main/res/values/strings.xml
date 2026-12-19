@@ -203,6 +203,9 @@
     <string name="color_source_default">Default</string>
     <string name="color_source_dynamic">Dynamic</string>
     <string name="color_source_material_you">Material You</string>
+    <string name="color_source_custom">Custom</string>
+    <string name="custom_color">Custom color</string>
+    <string name="custom_color_description">Highlights: buttons, switches, the seek bar and the lyrics glow. Also tints the background</string>
     <string name="darkness">Darkness</string>
     <string name="darkness_normal">Normal</string>
     <string name="darkness_pureblack">PureBlack</string>

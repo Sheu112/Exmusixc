@@ -255,12 +255,15 @@ private fun DuskLyricLine(
             return@Box
         }
         var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
+        // With a Custom colour (Appearance), the glow carries the highlight colour.
+        val custom = app.vertune.desktop.data.Settings.colorSource.flow.collectAsState().value == app.vertune.desktop.data.Settings.ColorSource.Custom
+        val glowColor = if (custom) androidx.compose.ui.graphics.lerp(LocalPalette.current.accent, Color.White, 0.3f) else Color.White
         BasicText(line.text, style = style.color(Color.White.copy(alpha = baseAlpha)), onTextLayout = { layout = it })
         if (sweep) {
             val glow by animateFloatAsState(if (isCurrent) GLOW_ALPHA else 0f, tween(420))
             if (glow > 0.01f) BasicText(
                 line.text,
-                style = style.color(Color.White),
+                style = style.color(glowColor),
                 modifier = Modifier
                     .graphicsLayer { alpha = glow }
                     .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded)

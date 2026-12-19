@@ -2,6 +2,13 @@ package app.exmusic.exilonium.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import app.exmusic.exilonium.ui.components.themed.ColorPickerDialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +49,26 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 onValueSelect = { colorSource = it },
                 valueText = { it.nameLocalized }
             )
+            AnimatedVisibility(visible = colorSource == ColorSource.Custom) {
+                var picking by rememberSaveable { mutableStateOf(false) }
+                SettingsEntry(
+                    title = stringResource(R.string.custom_color),
+                    text = stringResource(R.string.custom_color_description),
+                    onClick = { picking = true },
+                    trailingContent = {
+                        Spacer(
+                            modifier = Modifier
+                                .background(color = Color(customAccent), shape = thumbnailRoundness.shape)
+                                .size(36.dp)
+                        )
+                    }
+                )
+                if (picking) ColorPickerDialog(
+                    initial = Color(customAccent),
+                    onDismiss = { picking = false },
+                    onDone = { customAccent = it.toArgb() }
+                )
+            }
             EnumValueSelectorSettingsEntry(
                 title = stringResource(R.string.color_mode),
                 selectedValue = colorMode,
@@ -220,6 +247,7 @@ val ColorSource.nameLocalized
             ColorSource.Default -> R.string.color_source_default
             ColorSource.Dynamic -> R.string.color_source_dynamic
             ColorSource.MaterialYou -> R.string.color_source_material_you
+            ColorSource.Custom -> R.string.color_source_custom
         }
     )
 

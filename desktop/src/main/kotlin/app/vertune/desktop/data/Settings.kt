@@ -65,7 +65,7 @@ object Settings {
 
     // ---- Appearance (same choices as the phone's Settings → Appearance)
 
-    enum class ColorSource { Default, Dynamic }
+    enum class ColorSource { Default, Dynamic, Custom }
     enum class ColorMode { System, Light, Dark }
     enum class Darkness { Normal, AMOLED, PureBlack }
     enum class ThumbnailRoundness(val dp: Float) { None(0f), Light(2f), Medium(8f), Heavy(12f), Heavier(16f), Heaviest(18f) }
@@ -77,6 +77,8 @@ object Settings {
     enum class QuickPicksSource { Trending, LastInteraction }
 
     val colorSource = enum("appearance.colorSource", ColorSource.Dynamic)
+    /** The colour picked for the Custom colour source (ARGB); Dusk purple to start with. */
+    val customAccent = int("appearance.customAccent", 0xFF8C52FF.toInt())
     val colorMode = enum("appearance.colorMode", ColorMode.Dark)
     val darkness = enum("appearance.darkness", Darkness.Normal)
     /** Dusk's aurora look: drifting album-art colours behind the player and soft glows on every page. */

@@ -38,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -259,8 +261,20 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
             when (it) {
                 Settings.ColorSource.Default -> str("color_source_default", "Default")
                 Settings.ColorSource.Dynamic -> str("color_source_dynamic", "Dynamic")
+                Settings.ColorSource.Custom -> "Custom"
             }
         })
+        if (colorSource == Settings.ColorSource.Custom) {
+            val custom = Setting(Settings.customAccent)
+            var picking by remember { mutableStateOf(false) }
+            SettingsEntry(
+                title = "Custom color",
+                text = "Highlights: buttons, switches, the seek bar and the lyrics glow. Also tints the background",
+                onClick = { picking = true },
+                trailing = { Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(custom))) }
+            )
+            if (picking) ColorPickerDialog(Color(custom), { picking = false }) { Settings.customAccent.value = it.toArgb() }
+        }
         EnumSettingsEntry(str("color_mode", "Color mode"), colorMode, { Settings.colorMode.value = it }, valueText = {
             when (it) {
                 Settings.ColorMode.System -> str("color_mode_system", "System")
