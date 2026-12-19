@@ -108,7 +108,7 @@ jobs:
       # Opens the built app for 25 seconds to make sure it starts and stays open.
       - name: Launch the app
         run: |
-          app=desktop/build/compose/binaries/main/app/Vertune.app/Contents/MacOS/Vertune
+          app=desktop/build/compose/binaries/main/app/Dusk.app/Contents/MacOS/Dusk
           "$app" > launch.log 2>&1 &
           pid=$!
           sleep 25
@@ -122,5 +122,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vertune-mac-dmg
+          name: Dusk-mac-dmg
           path: desktop/build/compose/binaries/main/dmg/*.dmg

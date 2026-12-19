@@ -66,10 +66,10 @@ compose.desktop {
         nativeDistributions {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
-            packageName = "Vertune"
+            packageName = "Dusk"
             packageVersion = project.version.toString()
-            description = "Vertune music player"
-            vendor = "Vertune"
+            description = "Dusk music player"
+            vendor = "Dusk"
             // The parts of Java the app and its libraries use (includeAllModules makes jlink fail on JDK 25).
             modules(
                 "java.sql", "java.naming", "java.prefs", "jdk.unsupported", "java.desktop", "java.logging",
@@ -77,10 +77,11 @@ compose.desktop {
             )
 
             macOS {
+                // Kept from Vertune, so Dusk replaces it and keeps its library and settings.
                 bundleID = "app.vertune.desktop"
-                iconFile.set(project.file("icons/vertune.icns"))
+                iconFile.set(project.file("icons/dusk.icns"))
                 appCategory = "public.app-category.music"
-                dockName = "Vertune"
+                dockName = "Dusk"
                 // Lets the window chrome follow dark mode instead of always being light.
                 infoPlist {
                     extraKeysRawXml = """
@@ -91,8 +92,8 @@ compose.desktop {
             }
 
             windows {
-                iconFile.set(project.file("icons/vertune.ico"))
-                menuGroup = "Vertune"
+                iconFile.set(project.file("icons/dusk.ico"))
+                menuGroup = "Dusk"
                 shortcut = true
                 menu = true
                 // Installs for the current user only, so it doesn't need an administrator.

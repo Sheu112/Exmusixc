@@ -72,6 +72,7 @@ import app.exmusic.providers.innertube.requests.albumPage
 import app.exmusic.providers.innertube.requests.artistPage
 import app.exmusic.providers.innertube.requests.playlistPage
 import app.exmusic.providers.innertube.requests.searchPage
+import app.exmusic.providers.innertube.requests.searchSummaryPage
 import app.exmusic.providers.innertube.requests.searchSuggestions
 import app.exmusic.providers.innertube.utils.from
 import kotlinx.coroutines.Dispatchers
@@ -265,7 +266,7 @@ fun LocalPlaylistScreen(id: Long, nav: Navigator) {
         return
     }
 
-    if (renaming) TextFieldDialog("Rename playlist", "Enter the playlist name", name, { renaming = false }) {
+    if (renaming) TextFieldDialog("Rename playlist", "Enter the playlist name", name, onDismiss = { renaming = false }) {
         Library.renamePlaylist(id, it)
     }
     if (confirmDelete) ConfirmDialog("Delete the playlist “$name”?", { confirmDelete = false }) {
@@ -564,7 +565,7 @@ private fun PeriodChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 private const val MAX_HISTORY_SHOWN = 20
 
-private enum class SearchTab(val label: String) { Songs("Songs"), Albums("Albums"), Artists("Artists"), Playlists("Playlists") }
+private enum class SearchTab(val label: String) { All("All"), Songs("Songs"), Albums("Albums"), Artists("Artists"), Playlists("Playlists") }
 
 /** Like the phone: a big text field where the title goes, suggestions while typing, results below. */
 @Composable
@@ -572,7 +573,7 @@ fun SearchScreen(initialQuery: String, nav: Navigator) {
     val palette = LocalPalette.current
     var text by remember(initialQuery) { mutableStateOf(initialQuery) }
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
-    var tab by remember { mutableStateOf(SearchTab.Songs) }
+    var tab by remember { mutableStateOf(SearchTab.All) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (initialQuery.isEmpty()) runCatching { focus.requestFocus() } }
 
@@ -673,6 +674,7 @@ fun SearchScreen(initialQuery: String, nav: Navigator) {
 
         if (query.isBlank()) return@Column
         when (tab) {
+            SearchTab.All -> SearchSummary(query, nav)
             SearchTab.Songs -> PagedList("songs/$query", { c -> searchItems(query, Innertube.SearchFilter.Song, c, Innertube.SongItem.Companion::from) }) { items ->
                 val tracks = items.mapNotNull { it.toTrack() }
                 itemsIndexed(tracks) { _, t -> SongItem(t, nav, modifier = pagePadding) }
@@ -701,6 +703,75 @@ fun SearchScreen(initialQuery: String, nav: Navigator) {
         }
     }
 }
+
+/**
+ * Dusk's "All" results (the phone's SearchSummary): everything YouTube Music found on one page,
+ * the top result first, then songs, videos, albums, artists and playlists.
+ */
+@Composable
+private fun SearchSummary(query: String, nav: Navigator) {
+    val palette = LocalPalette.current
+    val summary = rememberLoad(query) { Innertube.searchSummaryPage(SearchBody(query = query))?.getOrThrow() }
+    when (summary) {
+        LoadState.Loading -> Loading()
+        is LoadState.Error -> Message("An error has occurred.\n${summary.message}")
+        is LoadState.Done -> {
+            val sections = summary.value.sections
+            if (sections.isEmpty()) {
+                Message("No results found")
+                return
+            }
+            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+                sections.forEach { section ->
+                    item(key = "title/${section.type}") {
+                        BasicText(
+                            section.type.label,
+                            style = Type.m.semiBold.color(palette.text),
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 24.dp, bottom = 12.dp)
+                        )
+                    }
+                    val tracks = section.items.mapNotNull {
+                        when (it) {
+                            is Innertube.SongItem -> it.toTrack()
+                            is Innertube.VideoItem -> it.toTrack()
+                            else -> null
+                        }
+                    }
+                    itemsIndexed(section.items, key = { i, it -> "${section.type}/$i/${runCatching { it.key }.getOrDefault("")}" }) { _, item ->
+                        when (item) {
+                            is Innertube.SongItem, is Innertube.VideoItem -> {
+                                val t = (item as? Innertube.SongItem)?.toTrack() ?: (item as? Innertube.VideoItem)?.toTrack()
+                                if (t != null) SongItem(t, nav, queue = tracks, index = tracks.indexOf(t).coerceAtLeast(0), modifier = pagePadding)
+                            }
+                            is Innertube.AlbumItem -> ResultRow(
+                                item.info?.name,
+                                listOfNotNull(item.authors?.joinToString("") { it.name.orEmpty() }, item.year).joinToString(" • "),
+                                item.thumbnail?.size(200)
+                            ) { item.info?.endpoint?.browseId?.let { nav.go(Screen.Album(it)) } }
+                            is Innertube.ArtistItem -> ResultRow(item.info?.name, item.subscribersCountText, item.thumbnail?.size(200), round = true) {
+                                item.info?.endpoint?.browseId?.let { nav.go(Screen.Artist(it)) }
+                            }
+                            is Innertube.PlaylistItem -> ResultRow(item.info?.name, item.channel?.name ?: item.songCount?.let { "$it songs" }, item.thumbnail?.size(200)) {
+                                item.info?.endpoint?.browseId?.let { nav.go(Screen.Playlist(it)) }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val Innertube.SearchSummaryPage.Type.label
+    get() = when (this) {
+        Innertube.SearchSummaryPage.Type.TopResult -> "Top result"
+        Innertube.SearchSummaryPage.Type.Songs -> "Songs"
+        Innertube.SearchSummaryPage.Type.Videos -> "Videos"
+        Innertube.SearchSummaryPage.Type.Albums -> "Albums"
+        Innertube.SearchSummaryPage.Type.Artists -> "Artists"
+        Innertube.SearchSummaryPage.Type.Playlists -> "Playlists"
+    }
 
 private suspend fun <T : Innertube.Item> searchItems(
     query: String,
@@ -816,6 +887,7 @@ fun TextFieldDialog(
     @Suppress("UNUSED_PARAMETER") title: String,
     hint: String,
     initial: String = "",
+    singleLine: Boolean = true,
     onDismiss: () -> Unit,
     onDone: (String) -> Unit
 ) {
@@ -833,12 +905,14 @@ fun TextFieldDialog(
         BasicTextField(
             value = text,
             onValueChange = { text = it },
-            textStyle = Type.xs.semiBold.color(palette.text).copy(textAlign = TextAlign.Center),
-            singleLine = true,
+            textStyle = Type.xs.semiBold.color(palette.text).copy(textAlign = if (singleLine) TextAlign.Center else TextAlign.Start),
+            singleLine = singleLine,
             cursorBrush = SolidColor(palette.text),
-            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus).onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(); true } else false
-            },
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                .then(if (singleLine) Modifier else Modifier.heightIn(min = 120.dp, max = 420.dp).verticalScroll(rememberScrollState()))
+                .focusRequester(focus).onPreviewKeyEvent {
+                    if (singleLine && it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(); true } else false
+                },
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (text.isEmpty()) BasicText(

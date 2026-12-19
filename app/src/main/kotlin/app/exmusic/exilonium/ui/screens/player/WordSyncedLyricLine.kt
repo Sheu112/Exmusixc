@@ -348,7 +348,7 @@ internal fun WordSyncedLyricLine(
 
         if (showGlow) BasicText(
             text = sentence.text,
-            style = textStyle.color(Color.White),
+            style = textStyle.color(lyricGlowColor()),
             modifier = Modifier
                 .let {
                     if (roomDp > 0.dp) it.drawWithCache {
@@ -420,4 +420,13 @@ internal fun WordSyncedLyricLine(
             )
         )
     }
+}
+
+/** White, or with a Custom colour picked in Appearance, a light version of it so the glow carries the highlight colour. */
+@Composable
+internal fun lyricGlowColor(): Color {
+    val accent = app.exmusic.core.ui.LocalAppearance.current.colorPalette.accent
+    return if (app.exmusic.exilonium.preferences.AppearancePreferences.colorSource == app.exmusic.core.ui.ColorSource.Custom)
+        androidx.compose.ui.graphics.lerp(accent, Color.White, 0.3f)
+    else Color.White
 }

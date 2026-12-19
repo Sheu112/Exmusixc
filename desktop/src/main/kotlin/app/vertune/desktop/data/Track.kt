@@ -71,3 +71,20 @@ fun Innertube.SongItem.toTrack(): Track? {
             .distinctBy { it.id }
     )
 }
+
+/** A music video from search, played like a song (the phone's VideoItem.asMediaItem). */
+fun Innertube.VideoItem.toTrack(): Track? {
+    val id = info?.endpoint?.videoId ?: return null
+    return Track(
+        id = id,
+        title = info?.name ?: return null,
+        artists = authors?.mapNotNull { it.name }?.filter { it.isNotBlank() }
+            ?.joinToString("")?.takeIf { it.isNotBlank() },
+        artistId = authors?.firstNotNullOfOrNull { it.endpoint?.browseId },
+        thumbnail = thumbnail?.url,
+        durationText = durationText,
+        artistCredits = authors.orEmpty()
+            .mapNotNull { a -> a.endpoint?.browseId?.let { ArtistCredit(it, a.name?.trim()?.takeIf(String::isNotEmpty)) } }
+            .distinctBy { it.id }
+    )
+}

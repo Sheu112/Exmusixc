@@ -38,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -259,8 +261,20 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
             when (it) {
                 Settings.ColorSource.Default -> str("color_source_default", "Default")
                 Settings.ColorSource.Dynamic -> str("color_source_dynamic", "Dynamic")
+                Settings.ColorSource.Custom -> "Custom"
             }
         })
+        if (colorSource == Settings.ColorSource.Custom) {
+            val custom = Setting(Settings.customAccent)
+            var picking by remember { mutableStateOf(false) }
+            SettingsEntry(
+                title = "Custom color",
+                text = "Highlights: buttons, switches, the seek bar and the lyrics glow. Also tints the background",
+                onClick = { picking = true },
+                trailing = { Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(custom))) }
+            )
+            if (picking) ColorPickerDialog(Color(custom), { picking = false }) { Settings.customAccent.value = it.toArgb() }
+        }
         EnumSettingsEntry(str("color_mode", "Color mode"), colorMode, { Settings.colorMode.value = it }, valueText = {
             when (it) {
                 Settings.ColorMode.System -> str("color_mode_system", "System")
@@ -275,6 +289,30 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
                 Settings.Darkness.PureBlack -> str("darkness_pureblack", "Pure black")
             }
         })
+        val aurora = Setting(Settings.aurora)
+        SwitchSettingsEntry("Aurora", "Soft moving glow behind the app and the player", aurora) {
+            Settings.aurora.value = it
+        }
+        if (aurora) {
+            val auroraColors = Setting(Settings.auroraColors)
+            EnumSettingsEntry("Aurora colors", auroraColors, { Settings.auroraColors.value = it }, valueText = {
+                when (it) {
+                    Settings.AuroraColors.AlbumCover -> "Album cover"
+                    Settings.AuroraColors.Custom -> "Aurora color"
+                }
+            })
+            if (auroraColors == Settings.AuroraColors.Custom) {
+                val auroraColor = Setting(Settings.auroraColor)
+                var pickingAurora by remember { mutableStateOf(false) }
+                SettingsEntry(
+                    title = "Aurora color",
+                    text = "The colour the aurora is made from",
+                    onClick = { pickingAurora = true },
+                    trailing = { Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(auroraColor))) }
+                )
+                if (pickingAurora) ColorPickerDialog(Color(auroraColor), { pickingAurora = false }) { Settings.auroraColor.value = it.toArgb() }
+            }
+        }
     }
 
     SettingsGroup(str("shapes", "Shapes")) {
@@ -398,6 +436,8 @@ private fun PlayerSettings() = SettingsCategoryScreen(str("player", "Player")) {
         ) { Settings.skipOnError.value = it }
     }
 
+    LyricsSettingsGroup()
+
     SettingsGroup(str("audio", "Audio")) {
         SwitchSettingsEntry(str("skip_silence", "Skip silence"), str("skip_silence_description", "Skip silent parts during playback"), skipSilence) {
             Settings.skipSilence.value = it
@@ -509,10 +549,10 @@ private fun DiscordSettingsGroup() = SettingsGroup(
     var loggingIn by remember { mutableStateOf(false) }
     if (loggingIn) DiscordLoginDialog { loggingIn = false }
 
-    if (editingToken) TextFieldDialog("", str("discord_token", "Discord token"), token, { editingToken = false }) {
+    if (editingToken) TextFieldDialog("", str("discord_token", "Discord token"), token, onDismiss = { editingToken = false }) {
         Settings.discordToken.value = it.trim()
     }
-    if (editingAppId) TextFieldDialog("", str("discord_application_id", "Application ID"), appId, { editingAppId = false }) {
+    if (editingAppId) TextFieldDialog("", str("discord_application_id", "Application ID"), appId, onDismiss = { editingAppId = false }) {
         Settings.discordApplicationId.value = it.trim()
     }
 
@@ -702,6 +742,74 @@ private fun CacheSettings() = SettingsCategoryScreen(
     }
 }
 
+// ---------------------------------------------------------------- Lyrics
+
+/** The phone's Settings → Lyrics extras: all-songs timing, resetting offsets, and saving lyrics for offline. */
+@Composable
+private fun LyricsSettingsGroup() = SettingsGroup(str("lyrics", "Lyrics")) {
+    val scope = rememberCoroutineScope()
+    val allSongs = Setting(Settings.lyricsTimingMs)
+    val progress by app.vertune.desktop.player.LyricsLoader.progress.collectAsState()
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmRefetch by remember { mutableStateOf(false) }
+    val blur = Setting(Settings.lyricsBlur)
+
+    SwitchSettingsEntry("Blur lyrics", "Blur the lines away from the one being sung in full-screen lyrics", blur) {
+        Settings.lyricsBlur.value = it
+    }
+
+    SliderSettingsEntry(
+        title = "Offset for all songs",
+        text = "Shift every song's synced lyrics earlier or later. Adds to each song's own offset",
+        value = allSongs / 1000f,
+        range = -3f..3f,
+        steps = 59,
+        onSlideComplete = { Settings.lyricsTimingMs.value = (it * 10).roundToInt() * 100L },
+        toDisplay = { seconds ->
+            val ms = (seconds * 10).roundToInt() * 100L
+            when {
+                ms == 0L -> "Normal"
+                ms > 0 -> "%.1f s earlier".format(java.util.Locale.ROOT, ms / 1000f)
+                else -> "%.1f s later".format(java.util.Locale.ROOT, -ms / 1000f)
+            }
+        }
+    )
+    SettingsEntry(
+        "Reset all lyrics offsets",
+        { confirmReset = true },
+        "Set every song's own offset, and the offset for all songs, back to 0"
+    )
+    SettingsEntry(
+        if (progress?.running == true) "Stop downloading lyrics" else "Download all lyrics",
+        {
+            if (progress?.running == true) app.vertune.desktop.player.LyricsLoader.cancelLibrary()
+            else app.vertune.desktop.player.LyricsLoader.downloadLibrary()
+        },
+        progress?.let {
+            if (it.running) "${it.done} of ${it.total} songs checked, ${it.withSynced} with synced lyrics"
+            else "Done: ${it.withSynced} of ${it.total} songs have synced lyrics (${it.done} checked)"
+        } ?: "Save synced and word-by-word lyrics for every song in your library, so they work offline"
+    )
+    SettingsEntry(
+        "Fetch all lyrics again",
+        { confirmRefetch = true },
+        "Delete every song's saved lyrics and download them again. Offsets are kept"
+    )
+
+    if (confirmReset) ConfirmDialog("Reset the lyrics offset of every song back to 0?", { confirmReset = false }) {
+        confirmReset = false
+        Settings.lyricsTimingMs.value = 0L
+        scope.launch(Dispatchers.IO) { runCatching { Library.resetAllLyricsStarts() } }
+    }
+    if (confirmRefetch) ConfirmDialog(
+        "Delete all saved lyrics and download them again? Songs without a match will have no lyrics until one is found",
+        { confirmRefetch = false }
+    ) {
+        confirmRefetch = false
+        app.vertune.desktop.player.LyricsLoader.refetchLibrary()
+    }
+}
+
 // ---------------------------------------------------------------- Database
 
 @Composable
@@ -799,7 +907,7 @@ private fun OtherSettings() = SettingsCategoryScreen(str("other", "Other")) {
     }
 
     SettingsGroup(str("built_in_playlists", "Built-in playlists")) {
-        if (editingTop) TextFieldDialog("", str("top_list_length", "Top list length"), topLength.toString(), { editingTop = false }) {
+        if (editingTop) TextFieldDialog("", str("top_list_length", "Top list length"), topLength.toString(), onDismiss = { editingTop = false }) {
             it.toIntOrNull()?.coerceIn(1, 500)?.let { n -> Settings.topListLength.value = n }
         }
         SettingsEntry(
@@ -866,7 +974,7 @@ private fun AboutSettings() = SettingsCategoryScreen(
     }
 }
 
-private const val REPO_URL = "https://github.com/Sheu112/vertuned"
+private const val REPO_URL = "https://github.com/Sheu112/Exmusixc"
 
 private fun chooseFile(title: String, mode: Int, suggested: String? = null): File? {
     val dialog = FileDialog(null as Frame?, title, mode)

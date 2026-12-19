@@ -4,7 +4,10 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Where Vertune keeps its data on this computer, and where its helper programs live. */
+/**
+ * Where the app keeps its data on this computer, and where its helper programs live. The folders
+ * are still named Vertune (the app's old name), so Dusk keeps the library, cache and settings.
+ */
 object Paths {
     private val os = System.getProperty("os.name").lowercase()
     val isMac = "mac" in os
@@ -95,7 +98,7 @@ object Paths {
 }
 
 object AppInfo {
-    const val NAME = "Vertune"
+    const val NAME = "Dusk"
     /** Set by the build (see desktop/build.gradle.kts); "dev" when run straight from Gradle. */
     val VERSION: String = System.getProperty("vertune.version") ?: "dev"
 }

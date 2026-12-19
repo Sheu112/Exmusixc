@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -245,16 +246,25 @@ fun VertuneTheme(content: @Composable () -> Unit) {
 
     // Like the phone's Dynamic colour source, the accent follows the current song's album art.
     var accent by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    val custom by Settings.customAccent.flow.collectAsState()
     LaunchedEffect(track?.thumbnail, source, isDark) {
         val url = track?.thumbnail
-        accent = if (source == Settings.ColorSource.Default || url == null) null
+        accent = if (source != Settings.ColorSource.Dynamic || url == null) null
         else withContext(Dispatchers.IO) { runCatching { dominantHsl(url, isDark) }.getOrNull() }
     }
-    val target = Palette.of(accent, darkness, isDark)
+    // Custom: the backgrounds are tinted from the picked colour's hue, and highlights use it exactly.
+    val target = if (source == Settings.ColorSource.Custom) {
+        val color = Color(custom)
+        Palette.of(color.hsl(), darkness, isDark).copy(
+            accent = color,
+            onAccent = if (color.luminance() > 0.5f) Color.Black else Color.White
+        )
+    } else Palette.of(accent, darkness, isDark)
 
     val anim = tween<Color>(durationMillis = 600)
     val palette = target.copy(
         accent = animateColorAsState(target.accent, anim).value,
+        onAccent = animateColorAsState(target.onAccent, anim).value,
         background0 = animateColorAsState(target.background0, anim).value,
         background1 = animateColorAsState(target.background1, anim).value,
         background2 = animateColorAsState(target.background2, anim).value,

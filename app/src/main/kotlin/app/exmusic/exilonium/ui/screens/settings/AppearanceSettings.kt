@@ -2,8 +2,16 @@ package app.exmusic.exilonium.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import app.exmusic.exilonium.ui.components.themed.ColorPickerDialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -21,6 +29,7 @@ import app.exmusic.core.ui.googleFontsAvailable
 import app.exmusic.core.ui.utils.isAtLeastAndroid13
 import app.exmusic.exilonium.R
 import app.exmusic.exilonium.preferences.AppearancePreferences
+import app.exmusic.exilonium.preferences.AuroraColors
 import app.exmusic.exilonium.preferences.PlayerPreferences
 import app.exmusic.exilonium.ui.screens.Route
 import app.exmusic.exilonium.utils.currentLocale
@@ -42,6 +51,26 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 onValueSelect = { colorSource = it },
                 valueText = { it.nameLocalized }
             )
+            AnimatedVisibility(visible = colorSource == ColorSource.Custom) {
+                var picking by rememberSaveable { mutableStateOf(false) }
+                SettingsEntry(
+                    title = stringResource(R.string.custom_color),
+                    text = stringResource(R.string.custom_color_description),
+                    onClick = { picking = true },
+                    trailingContent = {
+                        Spacer(
+                            modifier = Modifier
+                                .background(color = Color(customAccent), shape = thumbnailRoundness.shape)
+                                .size(36.dp)
+                        )
+                    }
+                )
+                if (picking) ColorPickerDialog(
+                    initial = Color(customAccent),
+                    onDismiss = { picking = false },
+                    onDone = { customAccent = it.toArgb() }
+                )
+            }
             EnumValueSelectorSettingsEntry(
                 title = stringResource(R.string.color_mode),
                 selectedValue = colorMode,
@@ -62,6 +91,41 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 isChecked = aurora,
                 onCheckedChange = { aurora = it }
             )
+            AnimatedVisibility(visible = aurora) {
+                Column {
+                    EnumValueSelectorSettingsEntry(
+                        title = stringResource(R.string.aurora_colors),
+                        selectedValue = auroraColors,
+                        onValueSelect = { auroraColors = it },
+                        valueText = {
+                            when (it) {
+                                AuroraColors.AlbumCover -> stringResource(R.string.aurora_colors_album_cover)
+                                AuroraColors.Custom -> stringResource(R.string.aurora_color)
+                            }
+                        }
+                    )
+                    AnimatedVisibility(visible = auroraColors == AuroraColors.Custom) {
+                        var pickingAurora by rememberSaveable { mutableStateOf(false) }
+                        SettingsEntry(
+                            title = stringResource(R.string.aurora_color),
+                            text = stringResource(R.string.aurora_color_description),
+                            onClick = { pickingAurora = true },
+                            trailingContent = {
+                                Spacer(
+                                    modifier = Modifier
+                                        .background(color = Color(auroraColor), shape = thumbnailRoundness.shape)
+                                        .size(36.dp)
+                                )
+                            }
+                        )
+                        if (pickingAurora) ColorPickerDialog(
+                            initial = Color(auroraColor),
+                            onDismiss = { pickingAurora = false },
+                            onDone = { auroraColor = it.toArgb() }
+                        )
+                    }
+                }
+            }
         }
         SettingsGroup(title = stringResource(R.string.shapes)) {
             EnumValueSelectorSettingsEntry(
@@ -220,6 +284,7 @@ val ColorSource.nameLocalized
             ColorSource.Default -> R.string.color_source_default
             ColorSource.Dynamic -> R.string.color_source_dynamic
             ColorSource.MaterialYou -> R.string.color_source_material_you
+            ColorSource.Custom -> R.string.color_source_custom
         }
     )
 

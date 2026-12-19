@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,7 +69,8 @@ fun PlayerBar(nav: Navigator) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(palette.background1)
+            // With aurora on, the app's moving background shows through the bar, a little darker.
+            .background(if (auroraEnabled()) Color.Black.copy(alpha = 0.25f) else palette.background1)
     ) {
         ThinSlider(
             value = progress,

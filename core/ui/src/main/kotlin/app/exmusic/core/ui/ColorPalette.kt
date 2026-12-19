@@ -5,6 +5,7 @@ import android.os.Parcel
 import android.os.Parcelable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
@@ -163,7 +164,8 @@ fun accentColorOf(
     source: ColorSource,
     isDark: Boolean,
     materialAccentColor: Color?,
-    sampleBitmap: Bitmap?
+    sampleBitmap: Bitmap?,
+    customAccentColor: Color? = null
 ) = when (source) {
     ColorSource.Default -> defaultAccentColor
 
@@ -171,6 +173,8 @@ fun accentColorOf(
         ?: defaultAccentColor
 
     ColorSource.MaterialYou -> materialAccentColor?.hsl ?: defaultAccentColor
+
+    ColorSource.Custom -> customAccentColor?.hsl ?: defaultAccentColor
 }
 
 fun dynamicAccentColorOf(
@@ -233,17 +237,26 @@ fun colorPaletteOf(
     darkness: Darkness,
     isDark: Boolean,
     materialAccentColor: Color?,
-    sampleBitmap: Bitmap?
+    sampleBitmap: Bitmap?,
+    customAccentColor: Color? = null
 ): ColorPalette {
     val accentColor = accentColorOf(
         source = source,
         isDark = isDark,
         materialAccentColor = materialAccentColor,
-        sampleBitmap = sampleBitmap
+        sampleBitmap = sampleBitmap,
+        customAccentColor = customAccentColor
     )
 
-    return (if (isDark) darkColorPalette(accentColor, darkness) else lightColorPalette(accentColor))
+    val palette = (if (isDark) darkColorPalette(accentColor, darkness) else lightColorPalette(accentColor))
         .copy(isDefault = accentColor == defaultAccentColor)
+
+    // Custom: the backgrounds are tinted from the picked colour's hue, and highlights use it exactly
+    return if (source == ColorSource.Custom && customAccentColor != null) palette.copy(
+        accent = customAccentColor,
+        onAccent = if (customAccentColor.luminance() > 0.5f) Color.Black else Color.White,
+        isDefault = false
+    ) else palette
 }
 
 inline val ColorPalette.isPureBlack get() = background0 == Color.Black

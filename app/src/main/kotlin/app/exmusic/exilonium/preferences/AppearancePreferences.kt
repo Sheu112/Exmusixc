@@ -32,6 +32,13 @@ object AppearancePreferences : GlobalPreferencesHolder() {
         }
     )
     var aurora by boolean(true)
+    var auroraColors by enum(AuroraColors.AlbumCover)
+
+    /** The colour picked for the aurora (ARGB) when [auroraColors] is Custom. */
+    var auroraColor by int(0xFF8C52FF.toInt())
+
+    /** The colour picked for the Custom colour source (ARGB); Dusk purple to start with. */
+    var customAccent by int(0xFF8C52FF.toInt())
     var thumbnailRoundness by enum(ThumbnailRoundness.Medium)
     var fontFamily by enum(BuiltInFontFamily.Poppins)
     var applyFontPadding by boolean(false)
@@ -44,3 +51,6 @@ object AppearancePreferences : GlobalPreferencesHolder() {
     var openPlayer by boolean(true)
     var hapticFeedback by boolean(true)
 }
+
+/** Where the aurora's colours come from: the playing song's cover, or [AppearancePreferences.auroraColor]. */
+enum class AuroraColors { AlbumCover, Custom }

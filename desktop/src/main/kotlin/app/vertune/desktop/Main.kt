@@ -89,7 +89,7 @@ fun main() {
         var mainWindow by remember { mutableStateOf<java.awt.Window?>(null) }
         val logo = remember {
             // Falls back to an empty image rather than crashing if the icon is ever missing.
-            val image = Navigator::class.java.getResource("/vertune.png")?.let(ImageIO::read)
+            val image = Navigator::class.java.getResource("/dusk.png")?.let(ImageIO::read)
                 ?: java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)
             BitmapPainter(image.toComposeImageBitmap())
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
@@ -44,7 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import androidx.palette.graphics.Palette
+import androidx.lifecycle.compose.currentStateAsState
+import app.exmusic.exilonium.utils.DisposableListener
 import app.exmusic.exilonium.utils.thumbnail
 import coil3.SingletonImageLoader
 import coil3.asDrawable
@@ -57,10 +59,15 @@ import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 private const val PALETTE_THUMBNAIL_SIZE = 200
-private const val PALETTE_MAXIMUM_COLOR_COUNT = 16
 private const val NOISE_SIZE = 64
 private const val NOISE_ALPHA = 0.02f
-private val BLUR_RADIUS = 120.dp
+// Same look as the Mac: a lighter blur and smaller blobs keep separate patches of strong colour
+private val BLUR_RADIUS = 90.dp
+private const val SCRIM_ALPHA = 0.3f
+
+// Each blob wanders to a random spot, taking this long (ms) to get there, then picks a new one
+private const val WANDER_MIN_MS = 9_000
+private const val WANDER_MAX_MS = 18_000
 
 // A full cycle of the drift takes over half a minute, so at display rate consecutive frames differ
 // by a fraction of a pixel - each one paying for a fullscreen blur. Snapping the drivers to steps
@@ -84,15 +91,16 @@ fun AuroraBackground(
     artworkUri: Uri?,
     fallbackColor: Color,
     modifier: Modifier = Modifier,
-    animate: Boolean = true
+    animate: Boolean = true,
+    scrimAlpha: Float = SCRIM_ALPHA
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    var palette by remember { mutableStateOf<Palette?>(null) }
+    var artSwatches by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     LaunchedEffect(artworkUri) {
         if (artworkUri == null) {
-            palette = null
+            artSwatches = emptyList()
             return@LaunchedEffect
         }
 
@@ -106,25 +114,20 @@ fun AuroraBackground(
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image
         val bitmap = image?.asDrawable(resources)?.toBitmap()
 
-        if (bitmap != null) palette = withContext(Dispatchers.Default) {
-            Palette
-                .from(bitmap)
-                .maximumColorCount(PALETTE_MAXIMUM_COLOR_COUNT)
-                .generate()
-        }
+        if (bitmap != null) artSwatches = withContext(Dispatchers.Default) { artworkSwatches(bitmap) }
     }
 
-    // The most populated swatches read closer to the artwork than vibrant/muted ever does
-    val swatches = remember(palette) {
-        palette?.swatches?.sortedByDescending { it.population }.orEmpty()
-    }
+    // "Aurora from theme color": shades of the accent (or Custom colour) instead of the artwork's
+    val theme = if (app.exmusic.exilonium.preferences.AppearancePreferences.auroraColors ==
+        app.exmusic.exilonium.preferences.AuroraColors.Custom
+    ) themeSwatches(Color(app.exmusic.exilonium.preferences.AppearancePreferences.auroraColor)) else null
 
-    val dominant = swatches.getOrNull(0)?.rgb
-        ?: palette?.getDominantColor(fallbackColor.toArgb())
-        ?: fallbackColor.toArgb()
-    val secondary = swatches.getOrNull(1)?.rgb ?: dominant
-    val tertiary = swatches.getOrNull(2)?.rgb ?: secondary
-    val quaternary = swatches.getOrNull(3)?.rgb ?: tertiary
+    val swatches = theme ?: artSwatches
+    val dominant = swatches.getOrNull(0) ?: fallbackColor.toArgb()
+    val secondary = swatches.getOrNull(1) ?: dominant
+    val tertiary = swatches.getOrNull(2) ?: secondary
+    val quaternary = swatches.getOrNull(3) ?: tertiary
+
 
     val color1 by animateColorAsState(
         targetValue = Color(dominant),
@@ -149,33 +152,10 @@ fun AuroraBackground(
 
     val transition = if (animate) rememberInfiniteTransition(label = "aurora") else null
 
-    val move1 = transition?.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move1"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.2f) }
-    val move2 = transition?.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 35000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move2"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.1f) }
-    val move3 = transition?.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 42000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move3"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.3f) }
+    // Blobs wander randomly instead of sliding back and forth on fixed loops
+    val blob2 = rememberWander(animate, Offset(0.3f, 0.2f))
+    val blob3 = rememberWander(animate, Offset(0.7f, 0.5f))
+    val blob4 = rememberWander(animate, Offset(0.5f, 0.8f))
     val rotation = transition?.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -225,25 +205,25 @@ fun AuroraBackground(
 
             drawBlob(
                 color = color2,
-                radius = width * 0.6f,
-                center = Offset(x = width * move1.value, y = height * move2.value),
+                radius = width * 0.42f,
+                center = Offset(x = width * blob2.value.x, y = height * blob2.value.y),
                 alpha = 0.7f
             )
             drawBlob(
                 color = color3,
-                radius = width * 0.7f,
-                center = Offset(x = width * (1 - move2.value), y = height * move3.value),
+                radius = width * 0.48f,
+                center = Offset(x = width * blob3.value.x, y = height * blob3.value.y),
                 alpha = 0.6f
             )
             drawBlob(
                 color = color4,
-                radius = width * 0.5f,
-                center = Offset(x = width * move3.value, y = height * (1 - move1.value)),
+                radius = width * 0.36f,
+                center = Offset(x = width * blob4.value.x, y = height * blob4.value.y),
                 alpha = 0.7f
             )
             drawBlob(
                 color = color1,
-                radius = width * 0.8f,
+                radius = width * 0.5f,
                 center = Offset(x = width * 0.2f, y = height * 0.8f),
                 alpha = 0.6f
             )
@@ -252,7 +232,7 @@ fun AuroraBackground(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(fallbackColor.copy(alpha = 0.45f))
+                .background(fallbackColor.copy(alpha = scrimAlpha))
         )
 
         // Dithers the blurred gradients, which would otherwise band on 8-bit displays
@@ -322,3 +302,101 @@ private fun DrawScope.drawBlob(
     center = center,
     alpha = alpha
 )
+
+/** Four shades of [accent] for the theme-coloured aurora: itself, a deeper and a lighter one, and a neighbouring hue. */
+private fun themeSwatches(accent: Color): List<Int> {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
+    val (h, s, v) = Triple(hsv[0], hsv[1], hsv[2])
+    return listOf(
+        accent.toArgb(),
+        android.graphics.Color.HSVToColor(floatArrayOf(h, (s * 1.1f).coerceAtMost(1f), v * 0.55f)),
+        android.graphics.Color.HSVToColor(floatArrayOf((h + 25f) % 360f, s * 0.8f, (v * 1.1f).coerceAtMost(1f))),
+        android.graphics.Color.HSVToColor(floatArrayOf((h + 335f) % 360f, s, v * 0.8f))
+    )
+}
+
+/**
+ * The artwork's most common colours, most common first, like the Mac: pixels are sorted into 64
+ * rough colour boxes and the 4 fullest boxes' averages are kept. Stronger than Palette's swatches,
+ * which blend similar colours into more muted ones.
+ */
+private fun artworkSwatches(bitmap: Bitmap): List<Int> {
+    class Bucket(var count: Int = 0, var r: Long = 0, var g: Long = 0, var b: Long = 0)
+    val buckets = HashMap<Int, Bucket>()
+    val step = maxOf(1, minOf(bitmap.width, bitmap.height) / 64)
+    for (y in 0 until bitmap.height step step) for (x in 0 until bitmap.width step step) {
+        val rgb = bitmap.getPixel(x, y)
+        val r = (rgb shr 16) and 0xff
+        val g = (rgb shr 8) and 0xff
+        val b = rgb and 0xff
+        val bucket = buckets.getOrPut((r / 64) * 16 + (g / 64) * 4 + (b / 64)) { Bucket() }
+        bucket.count++
+        bucket.r += r
+        bucket.g += g
+        bucket.b += b
+    }
+    return buckets.values.sortedByDescending { it.count }.take(4).map {
+        android.graphics.Color.rgb((it.r / it.count).toInt(), (it.g / it.count).toInt(), (it.b / it.count).toInt())
+    }
+}
+
+/**
+ * A blob's centre (0..1 on each axis) that keeps gliding to new random spots while [animate] is on,
+ * easing in and out of each trip. Snapped to [DRIFT_STEP] so it only redraws when it has moved enough.
+ */
+@Composable
+private fun rememberWander(animate: Boolean, start: Offset): State<Offset> {
+    val position = remember { androidx.compose.animation.core.Animatable(start, Offset.VectorConverter) }
+    LaunchedEffect(animate) {
+        while (animate) {
+            val target = Offset(Random.nextFloat() * 0.8f + 0.1f, Random.nextFloat() * 0.8f + 0.1f)
+            position.animateTo(
+                target,
+                tween(Random.nextInt(WANDER_MIN_MS, WANDER_MAX_MS), easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
+        }
+    }
+    return remember {
+        derivedStateOf {
+            val v = position.value
+            Offset((v.x / DRIFT_STEP).toInt() * DRIFT_STEP, (v.y / DRIFT_STEP).toInt() * DRIFT_STEP)
+        }
+    }
+}
+
+/**
+ * The moving aurora behind every page (home, library, search...), like the Mac: made from the
+ * playing song's artwork, with a heavier wash so text stays easy to read. It stops moving while
+ * the app isn't in the foreground.
+ */
+@Composable
+fun PagesAuroraBackground(
+    player: androidx.media3.common.Player?,
+    fallbackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    var artworkUri by remember { mutableStateOf<Uri?>(null) }
+    player.DisposableListener {
+        object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                artworkUri = mediaItem?.mediaMetadata?.artworkUri
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                artworkUri = mediaMetadata.artworkUri ?: artworkUri
+            }
+        }
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateAsState()
+    AuroraBackground(
+        artworkUri = artworkUri,
+        fallbackColor = fallbackColor,
+        modifier = modifier,
+        animate = state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+        scrimAlpha = PAGES_SCRIM_ALPHA
+    )
+}
+
+private const val PAGES_SCRIM_ALPHA = 0.6f

@@ -240,7 +240,8 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
             sampleBitmap = sampleBitmap,
             applyFontPadding = applyFontPadding,
-            thumbnailRoundness = thumbnailRoundness.dp
+            thumbnailRoundness = thumbnailRoundness.dp,
+            customAccentColor = Color(customAccent)
         )
 
         SystemBarAppearance(palette = appearance.colorPalette)
@@ -248,6 +249,14 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         BoxWithConstraints(
             modifier = Modifier.auroraGlow(appearance.colorPalette) then modifier.fillMaxSize()
         ) {
+            // The moving aurora behind the pages too (the screens draw no background of their own)
+            if (aurora) CompositionLocalProvider(LocalAppearance provides appearance) {
+                app.exmusic.exilonium.ui.components.PagesAuroraBackground(
+                    player = vm.binder?.player,
+                    fallbackColor = appearance.colorPalette.background0,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             CompositionLocalProvider(
                 LocalAppearance provides appearance,
                 LocalPlayerServiceBinder provides vm.binder,
