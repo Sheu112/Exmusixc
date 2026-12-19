@@ -401,6 +401,14 @@ private fun LyricsOverlay(t: Track) {
         }
     }
     val words = remember(wordText, wordMode) { if (wordMode) LyricsLoader.parseWord(wordText) else null }
+    // Which site the word-by-word lyrics came from, for "Lyrics from …".
+    val wordSource by produceState(lyrics?.wordSource, t.id, wordText) {
+        if (!wordText.isNullOrBlank()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { Library.lyrics(t.id)?.wordSource }.getOrNull()
+            } ?: value
+        }
+    }
     // A song with no timed lyrics at all shows the plain ones, unless synced was picked on purpose.
     val noTimedLyrics = lyrics != null && lines == null && wordText == ""
     val synced = wantsSynced && !(chosenMode == null && noTimedLyrics)
@@ -424,6 +432,19 @@ private fun LyricsOverlay(t: Track) {
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = height / 4, horizontal = 32.dp)
             )
         }
+
+        // Which provider these lyrics came from, like the phone's "Lyrics from …" line.
+        val sourceLabel = when {
+            missing -> null
+            synced && words != null -> LyricsLoader.sourceLabel(wordSource)
+            synced && lines != null -> LyricsLoader.sourceLabel(lyrics?.source)
+            else -> null
+        }
+        if (sourceLabel != null) BasicText(
+            "Lyrics from $sourceLabel",
+            style = Type.xxs.medium.color(Color.White.copy(alpha = 0.6f)),
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp)
+        )
 
         // The phone's lyrics menu: switch between synced and plain, or search online.
         Box(Modifier.align(Alignment.BottomEnd)) {

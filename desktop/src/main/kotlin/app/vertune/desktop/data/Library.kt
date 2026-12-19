@@ -73,6 +73,9 @@ object Library {
                 if ("mode" !in columns(st, "main", "Lyrics")) st.executeUpdate("ALTER TABLE Lyrics ADD COLUMN mode INTEGER")
                 // Each song's lyrics start offset in ms (positive = later), the phone's startTime column.
                 if ("startTime" !in columns(st, "main", "Lyrics")) st.executeUpdate("ALTER TABLE Lyrics ADD COLUMN startTime INTEGER")
+                // Where the synced lyrics came from (same column the phone has), and the word-by-word ones.
+                if ("source" !in columns(st, "main", "Lyrics")) st.executeUpdate("ALTER TABLE Lyrics ADD COLUMN source TEXT")
+                if ("wordSource" !in columns(st, "main", "Lyrics")) st.executeUpdate("ALTER TABLE Lyrics ADD COLUMN wordSource TEXT")
                 st.executeUpdate(
                     "CREATE TABLE IF NOT EXISTS SearchQuery (query TEXT PRIMARY KEY NOT NULL, at INTEGER NOT NULL)"
                 )
@@ -480,19 +483,42 @@ object Library {
     // ---- Lyrics (saved, like the phone, so they load instantly next time)
 
     /** [word]: word-by-word lyrics (YRC layout); null = not looked up yet, "" = none found. */
-    data class SavedLyrics(val fixed: String?, val synced: String?, val word: String? = null, val mode: Int? = null)
+    data class SavedLyrics(
+        val fixed: String?,
+        val synced: String?,
+        val word: String? = null,
+        val mode: Int? = null,
+        /** Where [synced] came from ("LrcLib", "KuGou", or a phone source name after a restore). */
+        val source: String? = null,
+        /** Where [word] came from ("NetEase" or "QQ Music"). */
+        val wordSource: String? = null
+    )
 
     @Synchronized
     fun lyrics(songId: String): SavedLyrics? =
-        connection.prepareStatement("SELECT fixed, synced, word, mode FROM Lyrics WHERE songId = ?").use { st ->
+        connection.prepareStatement("SELECT fixed, synced, word, mode, source, wordSource FROM Lyrics WHERE songId = ?").use { st ->
             st.setString(1, songId)
             st.executeQuery().use { rs ->
                 if (rs.next()) {
                     val mode = rs.getInt(4).takeUnless { rs.wasNull() }
-                    SavedLyrics(rs.getString(1), rs.getString(2), rs.getString(3), mode)
+                    SavedLyrics(rs.getString(1), rs.getString(2), rs.getString(3), mode, rs.getString(5), rs.getString(6))
                 } else null
             }
         }
+
+    /** "Reset all lyrics offsets": every song's own start offset back to 0. */
+    @Synchronized
+    fun resetAllLyricsStarts() {
+        connection.createStatement().use { it.executeUpdate("UPDATE Lyrics SET startTime = NULL") }
+    }
+
+    /** "Fetch all lyrics again": forgets every song's saved lyrics text (keeps offsets and modes). */
+    @Synchronized
+    fun clearAllLyricsText() {
+        connection.createStatement().use {
+            it.executeUpdate("UPDATE Lyrics SET fixed = NULL, synced = NULL, word = NULL, source = NULL, wordSource = NULL")
+        }
+    }
 
     /** This song's lyrics start offset in ms: positive shows them later, negative earlier (like the phone). */
     @Synchronized
@@ -525,25 +551,28 @@ object Library {
     }
 
     @Synchronized
-    fun saveWordLyrics(songId: String, word: String) {
+    fun saveWordLyrics(songId: String, word: String, source: String? = null) {
         connection.prepareStatement(
-            "INSERT INTO Lyrics (songId, word) VALUES (?, ?) ON CONFLICT(songId) DO UPDATE SET word = excluded.word"
+            "INSERT INTO Lyrics (songId, word, wordSource) VALUES (?, ?, ?) " +
+                "ON CONFLICT(songId) DO UPDATE SET word = excluded.word, wordSource = excluded.wordSource"
         ).use { st ->
             st.setString(1, songId)
             st.setString(2, word)
+            st.setString(3, source)
             st.executeUpdate()
         }
     }
 
     @Synchronized
-    fun saveLyrics(songId: String, fixed: String?, synced: String?) {
+    fun saveLyrics(songId: String, fixed: String?, synced: String?, source: String? = null) {
         connection.prepareStatement(
-            "INSERT INTO Lyrics (songId, fixed, synced) VALUES (?, ?, ?) " +
-                "ON CONFLICT(songId) DO UPDATE SET fixed = excluded.fixed, synced = excluded.synced"
+            "INSERT INTO Lyrics (songId, fixed, synced, source) VALUES (?, ?, ?, ?) " +
+                "ON CONFLICT(songId) DO UPDATE SET fixed = excluded.fixed, synced = excluded.synced, source = excluded.source"
         ).use { st ->
             st.setString(1, songId)
             st.setString(2, fixed)
             st.setString(3, synced)
+            st.setString(4, source)
             st.executeUpdate()
         }
     }
@@ -679,7 +708,7 @@ object Library {
         connection.createStatement().use { st ->
             st.executeUpdate("ATTACH DATABASE '${source.absolutePath.replace("'", "''")}' AS backup")
             try {
-                if (columns(st, "backup", "Song").isEmpty()) error("this isn't a Vertune backup")
+                if (columns(st, "backup", "Song").isEmpty()) error("this isn't a Dusk or Vertune backup")
                 // All or nothing, so a bad file can't leave the library half replaced.
                 connection.autoCommit = false
                 try {

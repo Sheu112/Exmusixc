@@ -12,6 +12,8 @@ import app.exmusic.providers.lrclib.toLrcFile
 import app.exmusic.providers.wordsync.WordLyrics
 import app.exmusic.providers.wordsync.WordSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -35,19 +37,48 @@ object LyricsLoader {
             ?: LrcLib.bestLyrics(artist = artist, title = title, duration = duration, album = track.album, synced = false)
                 ?.map { it?.text }?.getOrNull()
 
-        val synced = saved?.synced
+        val (synced, source) = saved?.synced?.let { it to saved.source }
             ?: LrcLib.bestLyrics(artist = artist, title = title, duration = duration, album = track.album)
-                ?.map { it?.text }?.getOrNull()
+                ?.map { it?.text }?.getOrNull()?.let { it to SOURCE_LRCLIB }
             ?: LrcLib.bestLyrics(artist = artist, title = title.split("(")[0].trim(), duration = duration, album = track.album)
-                ?.map { it?.text }?.getOrNull()
+                ?.map { it?.text }?.getOrNull()?.let { it to SOURCE_LRCLIB }
             ?: KuGou.lyrics(artist = artist, title = title, duration = durationMs / 1000)?.map { it?.value }?.getOrNull()
+                ?.let { it to SOURCE_KUGOU }
+            ?: (null to null)
 
-        Library.SavedLyrics(fixed.orEmpty(), synced.orEmpty(), saved?.word, saved?.mode).also {
+        Library.SavedLyrics(
+            fixed = fixed.orEmpty(),
+            synced = synced.orEmpty(),
+            word = saved?.word,
+            mode = saved?.mode,
+            source = source.takeIf { !synced.isNullOrBlank() },
+            wordSource = saved?.wordSource
+        ).also {
             runCatching {
                 Library.save(track)
-                Library.saveLyrics(track.id, it.fixed, it.synced)
+                Library.saveLyrics(track.id, it.fixed, it.synced, it.source)
             }
         }
+    }
+
+    private const val SOURCE_LRCLIB = "LrcLib"
+    private const val SOURCE_KUGOU = "KuGou"
+
+    /** A saved source as shown in "Lyrics from …" (phone backups use the phone's names). */
+    fun sourceLabel(saved: String?): String? = when (saved) {
+        null, "" -> null
+        "NetEase", "NETEASE_QQ" -> "NetEase / QQ Music"
+        "QQMusic", "QQ Music" -> "QQ Music"
+        "LRCLIB", SOURCE_LRCLIB -> "LrcLib"
+        "KUGOU", SOURCE_KUGOU -> "KuGou"
+        "BETTER_LYRICS" -> "BetterLyrics"
+        "BETTER_LYRICS_PORTATO" -> "BetterLyrics Portato"
+        "LRCRED" -> "LRCRED"
+        "LYRICS_PLUS" -> "Lyrics+"
+        "SIMP_MUSIC" -> "SimpMusic"
+        "YOUTUBE_MUSIC" -> "YouTube Music"
+        "PICKED" -> "Picked by you"
+        else -> saved.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
     }
 
     /**
@@ -57,10 +88,16 @@ object LyricsLoader {
     suspend fun loadWord(track: Track, durationMs: Long): String? = withContext(Dispatchers.IO) {
         val result = WordSync.lyrics(title = track.title, artist = track.artists.orEmpty(), durationMs = durationMs)
         if (result == null || result.isFailure) return@withContext null
-        val word = result.getOrNull()?.lyrics?.serialize().orEmpty()
+        val found = result.getOrNull()
+        val word = found?.lyrics?.serialize().orEmpty()
+        val source = when (found?.source) {
+            WordSync.Source.NetEase -> "NetEase"
+            WordSync.Source.QQMusic -> "QQ Music"
+            null -> null
+        }
         runCatching {
             Library.save(track)
-            Library.saveWordLyrics(track.id, word)
+            Library.saveWordLyrics(track.id, word, source)
         }
         word
     }
@@ -82,6 +119,74 @@ object LyricsLoader {
                     }.exceptionOrNull()?.let { System.err.println("Couldn't save lyrics for ${track.id}: ${it.message}") }
                 }
             }
+        }
+    }
+
+    /** Progress of "Download all lyrics"; null when it hasn't run since the app started. */
+    data class Progress(val done: Int, val total: Int, val withSynced: Int, val running: Boolean)
+
+    private val mutableProgress = kotlinx.coroutines.flow.MutableStateFlow<Progress?>(null)
+    val progress: kotlinx.coroutines.flow.StateFlow<Progress?> = mutableProgress
+
+    private var libraryJob: kotlinx.coroutines.Job? = null
+
+    /** "Download all lyrics": saves lyrics for every song in the library, like the phone. */
+    @Synchronized
+    fun downloadLibrary() {
+        if (libraryJob?.isActive == true) return
+        startLibraryJob { runLibrary() }
+    }
+
+    /** "Fetch all lyrics again": forgets the saved lyrics (offsets are kept) and downloads them all again. */
+    @Synchronized
+    fun refetchLibrary() {
+        val previous = libraryJob
+        previous?.cancel()
+        startLibraryJob {
+            previous?.join()
+            Library.clearAllLyricsText()
+            runLibrary()
+        }
+    }
+
+    @Synchronized
+    fun cancelLibrary() {
+        libraryJob?.cancel()
+    }
+
+    private fun startLibraryJob(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+        libraryJob = prefetchScope.launch(block = block).also { job ->
+            job.invokeOnCompletion { mutableProgress.value = mutableProgress.value?.copy(running = false) }
+        }
+    }
+
+    private suspend fun runLibrary() {
+        val tracks = Library.songs().distinctBy { it.id }
+        mutableProgress.value = Progress(done = 0, total = tracks.size, withSynced = 0, running = true)
+        kotlinx.coroutines.coroutineScope {
+            tracks.map { track ->
+                async {
+                    prefetchSlots.withPermit {
+                        val hasSynced = try {
+                            val saved = Library.lyrics(track.id)
+                            val durationMs = parseDuration(track.durationText)
+                            val lyrics = if (saved?.fixed != null && saved.synced != null) saved else load(track, durationMs)
+                            val word = lyrics.word ?: loadWord(track, durationMs)
+                            !lyrics.synced.isNullOrBlank() || !word.isNullOrBlank()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            System.err.println("Couldn't save lyrics for ${track.id}: ${e.message}")
+                            false
+                        }
+                        synchronized(this@LyricsLoader) {
+                            mutableProgress.value = mutableProgress.value?.let {
+                                it.copy(done = it.done + 1, withSynced = it.withSynced + if (hasSynced) 1 else 0)
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
         }
     }
 

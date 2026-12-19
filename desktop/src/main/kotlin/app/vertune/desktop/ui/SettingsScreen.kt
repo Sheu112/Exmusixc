@@ -398,6 +398,8 @@ private fun PlayerSettings() = SettingsCategoryScreen(str("player", "Player")) {
         ) { Settings.skipOnError.value = it }
     }
 
+    LyricsSettingsGroup()
+
     SettingsGroup(str("audio", "Audio")) {
         SwitchSettingsEntry(str("skip_silence", "Skip silence"), str("skip_silence_description", "Skip silent parts during playback"), skipSilence) {
             Settings.skipSilence.value = it
@@ -702,6 +704,69 @@ private fun CacheSettings() = SettingsCategoryScreen(
     }
 }
 
+// ---------------------------------------------------------------- Lyrics
+
+/** The phone's Settings → Lyrics extras: all-songs timing, resetting offsets, and saving lyrics for offline. */
+@Composable
+private fun LyricsSettingsGroup() = SettingsGroup(str("lyrics", "Lyrics")) {
+    val scope = rememberCoroutineScope()
+    val allSongs = Setting(Settings.lyricsTimingMs)
+    val progress by app.vertune.desktop.player.LyricsLoader.progress.collectAsState()
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmRefetch by remember { mutableStateOf(false) }
+
+    SliderSettingsEntry(
+        title = "Offset for all songs",
+        text = "Shift every song's synced lyrics earlier or later. Adds to each song's own offset",
+        value = allSongs / 1000f,
+        range = -3f..3f,
+        steps = 59,
+        onSlideComplete = { Settings.lyricsTimingMs.value = (it * 10).roundToInt() * 100L },
+        toDisplay = { seconds ->
+            val ms = (seconds * 10).roundToInt() * 100L
+            when {
+                ms == 0L -> "Normal"
+                ms > 0 -> "%.1f s earlier".format(java.util.Locale.ROOT, ms / 1000f)
+                else -> "%.1f s later".format(java.util.Locale.ROOT, -ms / 1000f)
+            }
+        }
+    )
+    SettingsEntry(
+        "Reset all lyrics offsets",
+        { confirmReset = true },
+        "Set every song's own offset, and the offset for all songs, back to 0"
+    )
+    SettingsEntry(
+        if (progress?.running == true) "Stop downloading lyrics" else "Download all lyrics",
+        {
+            if (progress?.running == true) app.vertune.desktop.player.LyricsLoader.cancelLibrary()
+            else app.vertune.desktop.player.LyricsLoader.downloadLibrary()
+        },
+        progress?.let {
+            if (it.running) "${it.done} of ${it.total} songs checked, ${it.withSynced} with synced lyrics"
+            else "Done: ${it.withSynced} of ${it.total} songs have synced lyrics (${it.done} checked)"
+        } ?: "Save synced and word-by-word lyrics for every song in your library, so they work offline"
+    )
+    SettingsEntry(
+        "Fetch all lyrics again",
+        { confirmRefetch = true },
+        "Delete every song's saved lyrics and download them again. Offsets are kept"
+    )
+
+    if (confirmReset) ConfirmDialog("Reset the lyrics offset of every song back to 0?", { confirmReset = false }) {
+        confirmReset = false
+        Settings.lyricsTimingMs.value = 0L
+        scope.launch(Dispatchers.IO) { runCatching { Library.resetAllLyricsStarts() } }
+    }
+    if (confirmRefetch) ConfirmDialog(
+        "Delete all saved lyrics and download them again? Songs without a match will have no lyrics until one is found",
+        { confirmRefetch = false }
+    ) {
+        confirmRefetch = false
+        app.vertune.desktop.player.LyricsLoader.refetchLibrary()
+    }
+}
+
 // ---------------------------------------------------------------- Database
 
 @Composable
@@ -866,7 +931,7 @@ private fun AboutSettings() = SettingsCategoryScreen(
     }
 }
 
-private const val REPO_URL = "https://github.com/Sheu112/vertuned"
+private const val REPO_URL = "https://github.com/Sheu112/Exmusixc"
 
 private fun chooseFile(title: String, mode: Int, suggested: String? = null): File? {
     val dialog = FileDialog(null as Frame?, title, mode)
