@@ -74,7 +74,16 @@ fun App(nav: Navigator, @Suppress("UNUSED_PARAMETER") logo: Painter, window: jav
             )
         ) {
           Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().auroraGlow(palette, auroraEnabled(), frame = true)) {
+            val aurora = auroraEnabled()
+            // With aurora on, the pages sit on the same moving background as the player, made
+            // from the playing song's art (or the theme colour), darker so text stays easy to read.
+            if (aurora) AuroraBackground(
+                PlayerController.current.collectAsState().value?.thumbnailSized(200),
+                palette.background0,
+                Modifier.matchParentSize(),
+                scrim = 0.6f
+            )
+            Column(Modifier.fillMaxSize().then(if (aurora) Modifier else Modifier.auroraGlow(palette, false, frame = true))) {
                 Row(Modifier.weight(1f)) {
                     Rail(nav)
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -146,7 +155,7 @@ private fun Content(nav: Navigator) {
         modifier = Modifier.fillMaxSize()
     ) { r ->
         holder.SaveableStateProvider(r.toString()) {
-            Box(Modifier.fillMaxSize().auroraGlow(LocalPalette.current, auroraEnabled())) {
+            Box(Modifier.fillMaxSize().then(if (auroraEnabled()) Modifier else Modifier.auroraGlow(LocalPalette.current, false))) {
                 when (val screen = r.screen) {
                     is Screen.Home -> when (screen.tab) {
                         HomeTab.QuickPicks -> QuickPicksScreen(nav)

@@ -266,7 +266,7 @@ fun LocalPlaylistScreen(id: Long, nav: Navigator) {
         return
     }
 
-    if (renaming) TextFieldDialog("Rename playlist", "Enter the playlist name", name, { renaming = false }) {
+    if (renaming) TextFieldDialog("Rename playlist", "Enter the playlist name", name, onDismiss = { renaming = false }) {
         Library.renamePlaylist(id, it)
     }
     if (confirmDelete) ConfirmDialog("Delete the playlist “$name”?", { confirmDelete = false }) {
@@ -887,6 +887,7 @@ fun TextFieldDialog(
     @Suppress("UNUSED_PARAMETER") title: String,
     hint: String,
     initial: String = "",
+    singleLine: Boolean = true,
     onDismiss: () -> Unit,
     onDone: (String) -> Unit
 ) {
@@ -904,12 +905,14 @@ fun TextFieldDialog(
         BasicTextField(
             value = text,
             onValueChange = { text = it },
-            textStyle = Type.xs.semiBold.color(palette.text).copy(textAlign = TextAlign.Center),
-            singleLine = true,
+            textStyle = Type.xs.semiBold.color(palette.text).copy(textAlign = if (singleLine) TextAlign.Center else TextAlign.Start),
+            singleLine = singleLine,
             cursorBrush = SolidColor(palette.text),
-            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus).onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(); true } else false
-            },
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                .then(if (singleLine) Modifier else Modifier.heightIn(min = 120.dp, max = 420.dp).verticalScroll(rememberScrollState()))
+                .focusRequester(focus).onPreviewKeyEvent {
+                    if (singleLine && it.type == KeyEventType.KeyDown && it.key == Key.Enter) { done(); true } else false
+                },
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (text.isEmpty()) BasicText(

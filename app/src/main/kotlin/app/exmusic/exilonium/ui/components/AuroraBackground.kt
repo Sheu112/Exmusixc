@@ -119,12 +119,16 @@ fun AuroraBackground(
         palette?.swatches?.sortedByDescending { it.population }.orEmpty()
     }
 
-    val dominant = swatches.getOrNull(0)?.rgb
+    // "Aurora from theme color": shades of the accent (or Custom colour) instead of the artwork's
+    val theme = if (app.exmusic.exilonium.preferences.AppearancePreferences.auroraFromTheme)
+        themeSwatches(app.exmusic.core.ui.LocalAppearance.current.colorPalette.accent) else null
+
+    val dominant = theme?.get(0) ?: swatches.getOrNull(0)?.rgb
         ?: palette?.getDominantColor(fallbackColor.toArgb())
         ?: fallbackColor.toArgb()
-    val secondary = swatches.getOrNull(1)?.rgb ?: dominant
-    val tertiary = swatches.getOrNull(2)?.rgb ?: secondary
-    val quaternary = swatches.getOrNull(3)?.rgb ?: tertiary
+    val secondary = theme?.get(1) ?: swatches.getOrNull(1)?.rgb ?: dominant
+    val tertiary = theme?.get(2) ?: swatches.getOrNull(2)?.rgb ?: secondary
+    val quaternary = theme?.get(3) ?: swatches.getOrNull(3)?.rgb ?: tertiary
 
     val color1 by animateColorAsState(
         targetValue = Color(dominant),
@@ -322,3 +326,16 @@ private fun DrawScope.drawBlob(
     center = center,
     alpha = alpha
 )
+
+/** Four shades of [accent] for the theme-coloured aurora: itself, a deeper and a lighter one, and a neighbouring hue. */
+private fun themeSwatches(accent: Color): List<Int> {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
+    val (h, s, v) = Triple(hsv[0], hsv[1], hsv[2])
+    return listOf(
+        accent.toArgb(),
+        android.graphics.Color.HSVToColor(floatArrayOf(h, (s * 1.1f).coerceAtMost(1f), v * 0.55f)),
+        android.graphics.Color.HSVToColor(floatArrayOf((h + 25f) % 360f, s * 0.8f, (v * 1.1f).coerceAtMost(1f))),
+        android.graphics.Color.HSVToColor(floatArrayOf((h + 335f) % 360f, s, v * 0.8f))
+    )
+}

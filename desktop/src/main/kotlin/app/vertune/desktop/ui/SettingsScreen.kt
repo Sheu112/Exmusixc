@@ -290,8 +290,14 @@ private fun AppearanceSettings() = SettingsCategoryScreen(str("appearance", "App
             }
         })
         val aurora = Setting(Settings.aurora)
-        SwitchSettingsEntry("Aurora", "Soft glow from the album art behind the app and the player", aurora) {
+        SwitchSettingsEntry("Aurora", "Soft moving glow behind the app and the player", aurora) {
             Settings.aurora.value = it
+        }
+        if (aurora) {
+            val fromTheme = Setting(Settings.auroraFromTheme)
+            SwitchSettingsEntry("Aurora from theme color", "Use your accent or custom color for the aurora instead of the album art", fromTheme) {
+                Settings.auroraFromTheme.value = it
+            }
         }
     }
 
@@ -529,10 +535,10 @@ private fun DiscordSettingsGroup() = SettingsGroup(
     var loggingIn by remember { mutableStateOf(false) }
     if (loggingIn) DiscordLoginDialog { loggingIn = false }
 
-    if (editingToken) TextFieldDialog("", str("discord_token", "Discord token"), token, { editingToken = false }) {
+    if (editingToken) TextFieldDialog("", str("discord_token", "Discord token"), token, onDismiss = { editingToken = false }) {
         Settings.discordToken.value = it.trim()
     }
-    if (editingAppId) TextFieldDialog("", str("discord_application_id", "Application ID"), appId, { editingAppId = false }) {
+    if (editingAppId) TextFieldDialog("", str("discord_application_id", "Application ID"), appId, onDismiss = { editingAppId = false }) {
         Settings.discordApplicationId.value = it.trim()
     }
 
@@ -887,7 +893,7 @@ private fun OtherSettings() = SettingsCategoryScreen(str("other", "Other")) {
     }
 
     SettingsGroup(str("built_in_playlists", "Built-in playlists")) {
-        if (editingTop) TextFieldDialog("", str("top_list_length", "Top list length"), topLength.toString(), { editingTop = false }) {
+        if (editingTop) TextFieldDialog("", str("top_list_length", "Top list length"), topLength.toString(), onDismiss = { editingTop = false }) {
             it.toIntOrNull()?.coerceIn(1, 500)?.let { n -> Settings.topListLength.value = n }
         }
         SettingsEntry(

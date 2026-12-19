@@ -195,22 +195,29 @@ fun DuskLyricsList(
                 )
             }
         }
-        AnimatedVisibility(!follow, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable { follow = true }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                AppIcon("lyrics_sync", Color.White, size = 16.dp)
-                BasicText(str("lyrics_back_to_line", "Sync"), style = Type.xs.semiBold.color(Color.White))
-            }
-        }
+    }
+    SnapBack(state, index, follow) { follow = true }
+}
+
+/**
+ * eXMusic's snap back instead of a Sync button: once you stop scrolling the lyrics, they glide
+ * back to the current line after 0.6 s if it's still on screen, or after 5 s if you scrolled away.
+ */
+@Composable
+internal fun SnapBack(state: androidx.compose.foundation.lazy.LazyListState, currentIndex: Int, follow: Boolean, onSnap: () -> Unit) {
+    val playing by PlayerController.isPlaying.collectAsState()
+    val onScreen by remember(state, currentIndex) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.index == currentIndex } }
+    }
+    LaunchedEffect(follow, state.isScrollInProgress, playing, onScreen) {
+        if (follow || state.isScrollInProgress || !playing) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (onScreen) SNAP_BACK_NEAR_MS else SNAP_BACK_FAR_MS)
+        onSnap()
     }
 }
+
+private const val SNAP_BACK_NEAR_MS = 600L
+private const val SNAP_BACK_FAR_MS = 5_000L
 
 @Composable
 private fun DuskLyricLine(

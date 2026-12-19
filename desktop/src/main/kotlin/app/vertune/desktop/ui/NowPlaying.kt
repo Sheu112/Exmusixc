@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -53,8 +54,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -440,7 +443,9 @@ private fun CoverWithLyrics(t: Track, size: Dp, nav: Navigator) {
 @Composable
 private fun LyricsOverlay(t: Track, fullScreen: Boolean = false) {
     val palette = LocalPalette.current
-    val lyrics by produceState<Library.SavedLyrics?>(null, t.id) {
+    // Bumped after the menu changes this song's lyrics (provider, pick, edit, fetch again) to load them anew.
+    var reload by remember(t.id) { mutableStateOf(0) }
+    val lyrics by produceState<Library.SavedLyrics?>(null, t.id, reload) {
         value = null
         // Wait for the song's length, which helps find the right synced lyrics.
         var d = PlayerController.durationMs.value
@@ -536,13 +541,14 @@ private fun LyricsOverlay(t: Track, fullScreen: Boolean = false) {
             modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = if (fullScreen) 50.dp else 16.dp, vertical = 14.dp)
         )
 
-        // The phone's lyrics menu: switch between synced and plain, or search online.
+        // eXMusic's lyrics menu: the mode pills, Lyrics provider and Pick lyrics, then the actions.
         Box(Modifier.align(if (fullScreen) Alignment.TopEnd else Alignment.BottomEnd).padding(end = if (fullScreen) 20.dp else 0.dp)) {
             var menu by remember { mutableStateOf(false) }
+            var dialog by remember { mutableStateOf<LyricsDialog?>(null) }
+            val scope = rememberCoroutineScope()
             AppIconButton("ellipsis_horizontal", Color.White, { menu = true }, size = 20.dp)
             DarkMenu(menu, { menu = false }) {
-                // The lyrics mode on top, then two pages: how the text looks, and its timing.
-                LyricsModeRow(
+                LyricsModePills(
                     current = when {
                         !synced -> LYRICS_MODE_UNSYNCED
                         wordMode -> LYRICS_MODE_WORD
@@ -550,31 +556,107 @@ private fun LyricsOverlay(t: Track, fullScreen: Boolean = false) {
                     },
                     onPick = { menu = false; setMode(it) }
                 )
-                var page by remember { mutableStateOf(0) }
-                // Plain lyrics have no timing, so only the Text page is offered for them.
-                val pages = if (synced) listOf("Text", "Timing") else listOf("Text")
-                if (page >= pages.size) page = 0
-                MenuTabs(pages, page) { page = it }
-                when (page) {
-                    0 -> {
-                        LyricsSizeRow()
-                        if (synced && words != null) WordFadeRow()
-                    }
-                    else -> {
-                        val allSongs by Settings.lyricsTimingMs.flow.collectAsState()
-                        // Both rows read as "how much earlier": the song's own offset is stored like
-                        // the phone's (positive = later), so it's flipped for display.
-                        LyricsTimingRow("This song", -startTime) { earlier ->
-                            startTime = -earlier
-                            runCatching { Library.saveLyricsStart(t.id, -earlier) }
-                        }
-                        LyricsTimingRow("All songs", allSongs) { Settings.lyricsTimingMs.value = it }
-                    }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.width(MENU_WIDTH).height(IntrinsicSize.Min).padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    val provider = LyricsLoader.providerOf(lyrics, synced && words != null)
+                    MenuActionCard(
+                        icon = "musical_notes",
+                        title = "Lyrics provider",
+                        subtitle = provider?.label ?: LyricsLoader.sourceLabel(lyrics?.source),
+                        onClick = { menu = false; dialog = LyricsDialog.Provider },
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuActionCard(
+                        icon = "download",
+                        title = "Pick lyrics",
+                        onClick = { menu = false; dialog = LyricsDialog.Pick },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+                MenuGroupedList(
+                    buildList {
+                        if (synced) add(
+                            MenuGroupedItem(
+                                icon = "play_skip_forward",
+                                text = "Set lyrics start offset",
+                                trailing = startTime.takeIf { it != 0L }?.let { formatOffsetLabel(-it) },
+                                onClick = { menu = false; dialog = LyricsDialog.Offset }
+                            )
+                        )
+                        add(
+                            MenuGroupedItem(icon = "sync", text = "Fetch lyrics again", enabled = lyrics != null) {
+                                menu = false
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    LyricsLoader.forget(t)
+                                    reload++
+                                }
+                            }
+                        )
+                        add(MenuGroupedItem(icon = "pencil", text = "Edit lyrics", enabled = lyrics != null) { menu = false; dialog = LyricsDialog.Edit })
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            when (dialog) {
+                LyricsDialog.Provider -> LyricsProviderDialog(
+                    current = LyricsLoader.providerOf(lyrics, synced && words != null),
+                    track = t,
+                    onDismiss = { dialog = null },
+                    onFound = { provider ->
+                        dialog = null
+                        setMode(if (provider == LyricsLoader.Provider.NetEaseQQ) LYRICS_MODE_WORD else LYRICS_MODE_LINE)
+                        reload++
+                    }
+                )
+                LyricsDialog.Pick -> PickLyricsDialog(
+                    initialQuery = listOfNotNull(t.title, t.artists).joinToString(" "),
+                    onDismiss = { dialog = null },
+                    onPick = { pick ->
+                        dialog = null
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            LyricsLoader.savePicked(t, lyrics?.fixed, pick.synced)
+                            setMode(LYRICS_MODE_LINE)
+                            reload++
+                        }
+                    }
+                )
+                LyricsDialog.Offset -> LyricsOffsetDialog(
+                    initialOffsetMs = -startTime,
+                    onChange = { earlier -> startTime = -earlier },
+                    onDismiss = { dialog = null },
+                    onSave = { earlier ->
+                        dialog = null
+                        startTime = -earlier
+                        runCatching { Library.saveLyricsStart(t.id, -earlier) }
+                    }
+                )
+                LyricsDialog.Edit -> {
+                    val editingSynced = synced && lines != null
+                    TextFieldDialog(
+                        title = "Edit lyrics",
+                        hint = "Enter lyrics",
+                        initial = (if (editingSynced) lyrics?.synced else lyrics?.fixed).orEmpty(),
+                        singleLine = false,
+                        onDismiss = { dialog = null },
+                        onDone = { text ->
+                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                if (editingSynced) LyricsLoader.savePicked(t, lyrics?.fixed, text)
+                                else LyricsLoader.savePicked(t, text, lyrics?.synced)
+                                if (editingSynced) setMode(LYRICS_MODE_LINE)
+                                reload++
+                            }
+                        }
+                    )
+                }
+                null -> Unit
             }
         }
     }
 }
+
+private enum class LyricsDialog { Provider, Pick, Offset, Edit }
 
 @Composable
 private fun SyncedLyrics(lines: List<Pair<Long, String>>, height: Dp, startTime: Long) {
@@ -599,8 +681,8 @@ private fun SyncedLyrics(lines: List<Pair<Long, String>>, height: Dp, startTime:
 }
 
 /**
- * The synced lyrics list. It keeps the current line in view until you scroll it yourself;
- * then it stays where you put it and a "Back to current line" button appears.
+ * The synced lyrics list. It keeps the current line in view; after you scroll it yourself it
+ * goes back on its own, like eXMusic (see [SnapBack]).
  */
 @Composable
 private fun FollowingLyricsList(key: Any, index: Int, height: Dp, items: LazyListScope.() -> Unit) {
@@ -625,21 +707,8 @@ private fun FollowingLyricsList(key: Any, index: Int, height: Dp, items: LazyLis
             items()
             item { Spacer(Modifier.height(height * 2 / 3)) }
         }
-        AnimatedVisibility(!follow, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable { follow = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                AppIcon("lyrics_sync", Color.White, size = 16.dp)
-                BasicText(str("lyrics_back_to_line", "Sync"), style = Type.xs.semiBold.color(Color.White))
-            }
-        }
     }
+    SnapBack(state, index + 1, follow) { follow = true }
 }
 
 /** The player's position, moved forward every frame between its few-times-a-second updates. */
@@ -856,10 +925,6 @@ private fun lyricsLead(startTime: Long): Long {
     return LYRICS_LEAD_MS + extra - startTime
 }
 
-// How a song's lyrics are shown, saved per song (same numbers as the phone's LyricsMode).
-private const val LYRICS_MODE_UNSYNCED = 0
-private const val LYRICS_MODE_LINE = 1
-private const val LYRICS_MODE_WORD = 2
 
 /** Lyrics text at the size picked in the lyrics menu (16 by default, a step up from the phone's 14). */
 @Composable
@@ -871,169 +936,6 @@ private fun lyricsText(): androidx.compose.ui.text.TextStyle {
         lineHeight = if (base.lineHeight.isSpecified) (size * 1.5f).sp else base.lineHeight
     )
 }
-
-/** Three side-by-side buttons for this song's lyrics mode, the current one highlighted. */
-@Composable
-private fun LyricsModeRow(current: Int, onPick: (Int) -> Unit) {
-    val palette = LocalPalette.current
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.width(MENU_WIDTH).padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        listOf(
-            LYRICS_MODE_WORD to str("lyrics_mode_word_short", "Word"),
-            LYRICS_MODE_LINE to str("lyrics_mode_line_short", "Line"),
-            LYRICS_MODE_UNSYNCED to str("lyrics_mode_unsynced_short", "Plain")
-        ).forEach { (mode, label) ->
-            val selected = mode == current
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) palette.accent else palette.background2)
-                    .clickable { onPick(mode) }
-                    .padding(vertical = 8.dp)
-            ) {
-                BasicText(label, style = Type.xs.semiBold.color(if (selected) palette.onAccent else palette.text))
-            }
-        }
-    }
-}
-
-/** "Size" with smaller/bigger buttons; changes apply right away and the menu stays open. */
-@Composable
-private fun LyricsSizeRow() {
-    val size by Settings.lyricsTextSize.flow.collectAsState()
-    val index = LYRICS_SIZES.indexOfFirst { it.third == size }.coerceAtLeast(0)
-    val smaller = LYRICS_SIZES.getOrNull(index - 1)
-    val bigger = LYRICS_SIZES.getOrNull(index + 1)
-    StepperRow(
-        label = "Size",
-        value = LYRICS_SIZES[index].let { str(it.first, it.second) },
-        less = "A−" to smaller?.let { { Settings.lyricsTextSize.value = it.third } },
-        more = "A+" to bigger?.let { { Settings.lyricsTextSize.value = it.third } }
-    )
-}
-
-/** Tabs inside a menu ("Text" / "Timing"): the chosen one is underlined in the accent colour. */
-@Composable
-private fun MenuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val palette = LocalPalette.current
-    Column(Modifier.width(MENU_WIDTH).padding(top = 6.dp)) {
-        Row(Modifier.padding(horizontal = 12.dp)) {
-            titles.forEachIndexed { i, title ->
-                val on = i == selected
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSelect(i) }
-                        .padding(top = 6.dp)
-                ) {
-                    BasicText(title, style = Type.xs.semiBold.color(if (on) palette.text else palette.textSecondary))
-                    Box(
-                        Modifier
-                            .padding(top = 6.dp)
-                            .fillMaxWidth(0.6f)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (on) palette.accent else Color.Transparent)
-                    )
-                }
-            }
-        }
-        Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(palette.background2))
-        Spacer(Modifier.height(4.dp))
-    }
-}
-
-/**
- * One setting with a "less" button, its current value and a "more" button, all in fixed columns
- * so every row in the menu lines up. A null action greys its button out; clicking the value resets.
- */
-@Composable
-private fun StepperRow(
-    label: String,
-    value: String,
-    less: Pair<String, (() -> Unit)?>,
-    more: Pair<String, (() -> Unit)?>,
-    onReset: (() -> Unit)? = null
-) {
-    val palette = LocalPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.width(MENU_WIDTH).padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        BasicText(label, style = Type.xs.medium.color(palette.text), modifier = Modifier.width(76.dp))
-        @Composable
-        fun button(spec: Pair<String, (() -> Unit)?>) {
-            val action = spec.second
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(68.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.background2)
-                    .clickable(enabled = action != null) { action?.invoke() }
-                    .padding(vertical = 7.dp)
-            ) {
-                BasicText(spec.first, style = Type.xs.semiBold.color(if (action != null) palette.text else palette.textDisabled))
-            }
-        }
-        button(less)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .weight(1f)
-                .then(if (onReset != null) Modifier.clickable(onClick = onReset) else Modifier)
-        ) {
-            BasicText(value, maxLines = 1, style = Type.xs.medium.color(palette.textSecondary))
-        }
-        button(more)
-    }
-}
-
-private val MENU_WIDTH = 340.dp
-
-/** Shows synced lyrics earlier or later in 0.1 s steps; click the value to reset it. */
-@Composable
-private fun LyricsTimingRow(label: String, earlierMs: Long, onChange: (Long) -> Unit) {
-    fun shift(delta: Long) = onChange((earlierMs + delta).coerceIn(-TIMING_LIMIT_MS, TIMING_LIMIT_MS))
-    StepperRow(
-        label = label,
-        value = when {
-            earlierMs == 0L -> "Normal"
-            earlierMs > 0 -> "%.1f s earlier".format(java.util.Locale.ROOT, earlierMs / 1000f)
-            else -> "%.1f s later".format(java.util.Locale.ROOT, -earlierMs / 1000f)
-        },
-        less = "Later" to { shift(-TIMING_STEP_MS) },
-        more = "Earlier" to { shift(TIMING_STEP_MS) },
-        onReset = { onChange(0L) }
-    )
-}
-
-/** "Word fade": how quickly each word lights up in word-by-word lyrics. */
-@Composable
-private fun WordFadeRow() {
-    val fade by Settings.lyricsWordFade.flow.collectAsState()
-    val index = WORD_FADES.indexOfFirst { it.second == fade }.let { if (it < 0) WORD_FADES.lastIndex else it }
-    val faster = WORD_FADES.getOrNull(index - 1)
-    val slower = WORD_FADES.getOrNull(index + 1)
-    StepperRow(
-        label = "Word fade",
-        value = WORD_FADES[index].first,
-        less = "Faster" to faster?.let { { Settings.lyricsWordFade.value = it.second } },
-        more = "Slower" to slower?.let { { Settings.lyricsWordFade.value = it.second } }
-    )
-}
-
-// Word fade choices: name and how long the fade lasts as a % of the word's sung time.
-private val WORD_FADES = listOf("Instant" to 0, "Quick" to 25, "Medium" to 50, "Smooth" to 100)
-
-private const val TIMING_STEP_MS = 100L
-private const val TIMING_LIMIT_MS = 3_000L
 
 /**
  * Slides the list so item [index] sits [offset] px into it (negative = further down), even when
@@ -1058,11 +960,3 @@ private suspend fun LazyListState.slideToItem(index: Int, offset: Int) {
     }
     animateScrollToItem(index, offset)
 }
-
-/** The lyrics text sizes offered in the menu: (label key, fallback label, size). */
-private val LYRICS_SIZES = listOf(
-    Triple("lyrics_size_small", "Small", 14),
-    Triple("lyrics_size_medium", "Medium", 16),
-    Triple("lyrics_size_large", "Large", 19),
-    Triple("lyrics_size_extra_large", "Extra large", 23)
-)

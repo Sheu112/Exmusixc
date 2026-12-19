@@ -89,6 +89,14 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 isChecked = aurora,
                 onCheckedChange = { aurora = it }
             )
+            AnimatedVisibility(visible = aurora) {
+                SwitchSettingsEntry(
+                    title = stringResource(R.string.aurora_from_theme),
+                    text = stringResource(R.string.aurora_from_theme_description),
+                    isChecked = auroraFromTheme,
+                    onCheckedChange = { auroraFromTheme = it }
+                )
+            }
         }
         SettingsGroup(title = stringResource(R.string.shapes)) {
             EnumValueSelectorSettingsEntry(

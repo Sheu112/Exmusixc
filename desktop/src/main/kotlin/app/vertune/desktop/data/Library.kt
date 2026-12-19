@@ -563,6 +563,17 @@ object Library {
         }
     }
 
+    /** Forgets one song's lyrics text (keeps its mode and start offset), so they're looked up again. */
+    @Synchronized
+    fun clearLyricsText(songId: String) {
+        connection.prepareStatement(
+            "UPDATE Lyrics SET fixed = NULL, synced = NULL, word = NULL, source = NULL, wordSource = NULL WHERE songId = ?"
+        ).use { st ->
+            st.setString(1, songId)
+            st.executeUpdate()
+        }
+    }
+
     @Synchronized
     fun saveLyrics(songId: String, fixed: String?, synced: String?, source: String? = null) {
         connection.prepareStatement(

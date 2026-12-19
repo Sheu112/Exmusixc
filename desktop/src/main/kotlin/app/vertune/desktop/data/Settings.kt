@@ -83,6 +83,8 @@ object Settings {
     val darkness = enum("appearance.darkness", Darkness.Normal)
     /** Dusk's aurora look: drifting album-art colours behind the player and soft glows on every page. */
     val aurora = boolean("appearance.aurora", true)
+    /** Aurora colours from the theme's accent (or Custom colour) instead of the album art. */
+    val auroraFromTheme = boolean("appearance.auroraFromTheme", false)
     val thumbnailRoundness = enum("appearance.thumbnailRoundness", ThumbnailRoundness.Medium)
     val fontFamily = enum("appearance.fontFamily", FontFamily.Poppins)
     val applyFontPadding = boolean("appearance.applyFontPadding", false)

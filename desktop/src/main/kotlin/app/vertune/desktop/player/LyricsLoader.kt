@@ -61,6 +61,72 @@ object LyricsLoader {
         }
     }
 
+    /** The places the Mac looks for lyrics, in the order it tries them (the phone's Lyrics provider list). */
+    enum class Provider(val label: String, val detail: String) {
+        NetEaseQQ("NetEase / QQ Music", "Word timings"),
+        LrcLib("LrcLib", "Line timings"),
+        KuGou("KuGou", "Line timings")
+    }
+
+    /** The provider of the lyrics on show: word-by-word ones come from NetEase / QQ Music. */
+    fun providerOf(saved: Library.SavedLyrics?, wordShown: Boolean): Provider? = when {
+        wordShown -> Provider.NetEaseQQ
+        saved?.source == SOURCE_LRCLIB || saved?.source == "LRCLIB" -> Provider.LrcLib
+        saved?.source == SOURCE_KUGOU || saved?.source == "KUGOU" -> Provider.KuGou
+        else -> null
+    }
+
+    /**
+     * The phone's "Lyrics provider" switch: looks this song up on [provider] only and saves what it
+     * finds. Returns false when that provider has nothing for it.
+     */
+    suspend fun fetchFrom(track: Track, durationMs: Long, provider: Provider): Boolean = withContext(Dispatchers.IO) {
+        val artist = track.artists.orEmpty()
+        val title = track.title
+        when (provider) {
+            Provider.NetEaseQQ -> !loadWord(track, durationMs).isNullOrBlank()
+            Provider.LrcLib, Provider.KuGou -> {
+                val synced = if (provider == Provider.LrcLib) {
+                    LrcLib.bestLyrics(artist = artist, title = title, duration = durationMs.milliseconds, album = track.album)
+                        ?.map { it?.text }?.getOrNull()
+                        ?: LrcLib.bestLyrics(artist = artist, title = title.split("(")[0].trim(), duration = durationMs.milliseconds, album = track.album)
+                            ?.map { it?.text }?.getOrNull()
+                } else KuGou.lyrics(artist = artist, title = title, duration = durationMs / 1000)?.map { it?.value }?.getOrNull()
+                if (synced.isNullOrBlank()) return@withContext false
+                val fixed = runCatching { Library.lyrics(track.id)?.fixed }.getOrNull()
+                runCatching {
+                    Library.save(track)
+                    Library.saveLyrics(track.id, fixed, synced, if (provider == Provider.LrcLib) SOURCE_LRCLIB else SOURCE_KUGOU)
+                }
+                true
+            }
+        }
+    }
+
+    /** A synced result from "Pick lyrics". */
+    data class Pick(val title: String, val artist: String, val durationSec: Double, val synced: String)
+
+    /** The phone's "Pick lyrics": every LrcLib match with line timings, for you to choose from. */
+    suspend fun searchPicks(query: String): List<Pick> = withContext(Dispatchers.IO) {
+        LrcLib.lyrics(query = query)?.getOrNull().orEmpty().mapNotNull { t ->
+            t.syncedLyrics?.let { Pick(t.trackName, t.artistName, t.duration, it) }
+        }
+    }
+
+    /** Saves lyrics you picked or edited; "Lyrics from" then says "Picked by you". */
+    fun savePicked(track: Track, fixed: String?, synced: String?) {
+        runCatching {
+            Library.save(track)
+            Library.saveLyrics(track.id, fixed, synced, SOURCE_PICKED)
+        }
+    }
+
+    /** "Fetch lyrics again" for one song: forgets what's saved (offset and mode stay). */
+    fun forget(track: Track) {
+        runCatching { Library.clearLyricsText(track.id) }
+    }
+
+    private const val SOURCE_PICKED = "PICKED"
     private const val SOURCE_LRCLIB = "LrcLib"
     private const val SOURCE_KUGOU = "KuGou"
 

@@ -56,12 +56,15 @@ private const val DOWNSCALE = 8f
 
 /** The animated, blurred backdrop of the player and the full-screen lyrics. */
 @Composable
-fun AuroraBackground(artworkUrl: String?, fallbackColor: Color, modifier: Modifier = Modifier, animate: Boolean = true) {
-    var swatches by remember { mutableStateOf<List<Color>>(emptyList()) }
-    LaunchedEffect(artworkUrl) {
-        swatches = if (artworkUrl == null) emptyList()
+fun AuroraBackground(artworkUrl: String?, fallbackColor: Color, modifier: Modifier = Modifier, animate: Boolean = true, scrim: Float = 0.3f) {
+    var artSwatches by remember { mutableStateOf<List<Color>>(emptyList()) }
+    val fromTheme by Settings.auroraFromTheme.flow.collectAsState()
+    LaunchedEffect(artworkUrl, fromTheme) {
+        artSwatches = if (artworkUrl == null || fromTheme) emptyList()
         else withContext(Dispatchers.IO) { runCatching { artworkSwatches(artworkUrl) }.getOrDefault(emptyList()) }
     }
+    val accent = LocalPalette.current.accent
+    val swatches = if (fromTheme || artworkUrl == null) themeSwatches(accent) else artSwatches
 
     val anim = tween<Color>(durationMillis = 1000)
     val dominant = swatches.getOrNull(0) ?: fallbackColor
@@ -105,7 +108,7 @@ fun AuroraBackground(artworkUrl: String?, fallbackColor: Color, modifier: Modifi
             drawCircle(color4, w * 0.36f, Offset(w * move3.value, h * (1 - move1.value)), alpha = 0.7f)
             drawCircle(color1, w * 0.5f, Offset(w * 0.2f, h * 0.8f), alpha = 0.6f)
         }
-        Box(Modifier.fillMaxSize().background(fallbackColor.copy(alpha = 0.3f)))
+        Box(Modifier.fillMaxSize().background(fallbackColor.copy(alpha = scrim)))
     }
 }
 
@@ -184,4 +187,18 @@ private fun artworkSwatches(url: String): List<Color> = swatchCache.getOrPut(url
     buckets.values.sortedByDescending { it.count }.take(4).map {
         Color((it.r / it.count).toInt(), (it.g / it.count).toInt(), (it.b / it.count).toInt())
     }
+}
+
+/** Four shades of [accent] for the theme-coloured aurora: itself, a deeper and a lighter one, and a neighbouring hue. */
+private fun themeSwatches(accent: Color): List<Color> {
+    val hsb = java.awt.Color.RGBtoHSB((accent.red * 255).toInt(), (accent.green * 255).toInt(), (accent.blue * 255).toInt(), null)
+    val h = hsb[0] * 360f
+    val s = hsb[1]
+    val v = hsb[2]
+    return listOf(
+        accent,
+        Color.hsv(h, (s * 1.1f).coerceAtMost(1f), v * 0.55f),
+        Color.hsv((h + 25f) % 360f, s * 0.8f, (v * 1.1f).coerceAtMost(1f)),
+        Color.hsv((h + 335f) % 360f, s, v * 0.8f)
+    )
 }
