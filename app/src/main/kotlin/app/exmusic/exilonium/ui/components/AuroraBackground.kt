@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.currentStateAsState
+import app.exmusic.exilonium.utils.DisposableListener
 import app.exmusic.exilonium.utils.thumbnail
 import coil3.SingletonImageLoader
 import coil3.asDrawable
@@ -87,7 +89,8 @@ fun AuroraBackground(
     artworkUri: Uri?,
     fallbackColor: Color,
     modifier: Modifier = Modifier,
-    animate: Boolean = true
+    animate: Boolean = true,
+    scrimAlpha: Float = SCRIM_ALPHA
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -253,7 +256,7 @@ fun AuroraBackground(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(fallbackColor.copy(alpha = SCRIM_ALPHA))
+                .background(fallbackColor.copy(alpha = scrimAlpha))
         )
 
         // Dithers the blurred gradients, which would otherwise band on 8-bit displays
@@ -396,3 +399,39 @@ private fun rememberTilt(enabled: Boolean): Offset {
     val y by androidx.compose.animation.core.animateFloatAsState(target.y, spec, label = "tiltY")
     return Offset(x, y)
 }
+
+/**
+ * The moving aurora behind every page (home, library, search...), like the Mac: made from the
+ * playing song's artwork, with a heavier wash so text stays easy to read. It stops moving while
+ * the app isn't in the foreground.
+ */
+@Composable
+fun PagesAuroraBackground(
+    player: androidx.media3.common.Player?,
+    fallbackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    var artworkUri by remember { mutableStateOf<Uri?>(null) }
+    player.DisposableListener {
+        object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                artworkUri = mediaItem?.mediaMetadata?.artworkUri
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                artworkUri = mediaMetadata.artworkUri ?: artworkUri
+            }
+        }
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateAsState()
+    AuroraBackground(
+        artworkUri = artworkUri,
+        fallbackColor = fallbackColor,
+        modifier = modifier,
+        animate = state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+        scrimAlpha = PAGES_SCRIM_ALPHA
+    )
+}
+
+private const val PAGES_SCRIM_ALPHA = 0.6f
