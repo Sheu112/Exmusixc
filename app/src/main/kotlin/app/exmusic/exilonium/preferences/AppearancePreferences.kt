@@ -33,7 +33,6 @@ object AppearancePreferences : GlobalPreferencesHolder() {
     )
     var aurora by boolean(true)
     var auroraColors by enum(AuroraColors.AlbumCover)
-    var auroraTilt by boolean(false)
 
     /** The colour picked for the aurora (ARGB) when [auroraColors] is Custom. */
     var auroraColor by int(0xFF8C52FF.toInt())

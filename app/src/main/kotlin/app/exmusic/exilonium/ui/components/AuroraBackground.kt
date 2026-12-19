@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
@@ -64,8 +65,9 @@ private const val NOISE_ALPHA = 0.02f
 private val BLUR_RADIUS = 90.dp
 private const val SCRIM_ALPHA = 0.3f
 
-// How far tilting the phone slides the blobs, as a share of the canvas, at a full 90° tilt
-private const val TILT_SHIFT = 0.12f
+// Each blob wanders to a random spot, taking this long (ms) to get there, then picks a new one
+private const val WANDER_MIN_MS = 9_000
+private const val WANDER_MAX_MS = 18_000
 
 // A full cycle of the drift takes over half a minute, so at display rate consecutive frames differ
 // by a fraction of a pixel - each one paying for a fullscreen blur. Snapping the drivers to steps
@@ -125,7 +127,7 @@ fun AuroraBackground(
     val secondary = swatches.getOrNull(1) ?: dominant
     val tertiary = swatches.getOrNull(2) ?: secondary
     val quaternary = swatches.getOrNull(3) ?: tertiary
-    val tilt = rememberTilt(enabled = animate && app.exmusic.exilonium.preferences.AppearancePreferences.auroraTilt)
+
 
     val color1 by animateColorAsState(
         targetValue = Color(dominant),
@@ -150,33 +152,10 @@ fun AuroraBackground(
 
     val transition = if (animate) rememberInfiniteTransition(label = "aurora") else null
 
-    val move1 = transition?.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move1"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.2f) }
-    val move2 = transition?.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 35000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move2"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.1f) }
-    val move3 = transition?.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 42000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "move3"
-    )?.stepped(DRIFT_STEP) ?: remember { mutableFloatStateOf(0.3f) }
+    // Blobs wander randomly instead of sliding back and forth on fixed loops
+    val blob2 = rememberWander(animate, Offset(0.3f, 0.2f))
+    val blob3 = rememberWander(animate, Offset(0.7f, 0.5f))
+    val blob4 = rememberWander(animate, Offset(0.5f, 0.8f))
     val rotation = transition?.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -217,9 +196,6 @@ fun AuroraBackground(
                     rotationZ = rotation.value
                     scaleX = AURORA_DOWNSCALE * 1.4f
                     scaleY = AURORA_DOWNSCALE * 1.4f
-                    // Tilting the phone slides the whole glow; moving a finished layer doesn't redo the blur
-                    translationX = tilt.x * size.width * AURORA_DOWNSCALE * TILT_SHIFT
-                    translationY = tilt.y * size.height * AURORA_DOWNSCALE * TILT_SHIFT
                 }
         ) {
             val width = size.width
@@ -230,19 +206,19 @@ fun AuroraBackground(
             drawBlob(
                 color = color2,
                 radius = width * 0.42f,
-                center = Offset(x = width * move1.value, y = height * move2.value),
+                center = Offset(x = width * blob2.value.x, y = height * blob2.value.y),
                 alpha = 0.7f
             )
             drawBlob(
                 color = color3,
                 radius = width * 0.48f,
-                center = Offset(x = width * (1 - move2.value), y = height * move3.value),
+                center = Offset(x = width * blob3.value.x, y = height * blob3.value.y),
                 alpha = 0.6f
             )
             drawBlob(
                 color = color4,
                 radius = width * 0.36f,
-                center = Offset(x = width * move3.value, y = height * (1 - move1.value)),
+                center = Offset(x = width * blob4.value.x, y = height * blob4.value.y),
                 alpha = 0.7f
             )
             drawBlob(
@@ -366,38 +342,27 @@ private fun artworkSwatches(bitmap: Bitmap): List<Int> {
 }
 
 /**
- * How far the phone is tilted, -1..1 on each axis, from the gravity sensor (the accelerometer on
- * phones without one), eased with a soft spring so the glow lags and settles like it has weight.
- * The sensor is only listened to while [enabled].
+ * A blob's centre (0..1 on each axis) that keeps gliding to new random spots while [animate] is on,
+ * easing in and out of each trip. Snapped to [DRIFT_STEP] so it only redraws when it has moved enough.
  */
 @Composable
-private fun rememberTilt(enabled: Boolean): Offset {
-    val context = LocalContext.current
-    var target by remember { mutableStateOf(Offset.Zero) }
-    androidx.compose.runtime.DisposableEffect(enabled) {
-        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
-        val sensor = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
-            ?: manager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
-        val listener = object : android.hardware.SensorEventListener {
-            override fun onSensorChanged(event: android.hardware.SensorEvent) {
-                val g = android.hardware.SensorManager.GRAVITY_EARTH
-                // Rounded to 1% steps so tiny jitters don't redraw anything
-                val x = (-event.values[0] / g).coerceIn(-1f, 1f)
-                val y = ((event.values[1] / g) - 0.6f).coerceIn(-1f, 1f) // 0.6: a phone held at a normal angle
-                val next = Offset((x * 100).toInt() / 100f, (y * 100).toInt() / 100f)
-                if (next != target) target = next
-            }
-
-            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+private fun rememberWander(animate: Boolean, start: Offset): State<Offset> {
+    val position = remember { androidx.compose.animation.core.Animatable(start, Offset.VectorConverter) }
+    LaunchedEffect(animate) {
+        while (animate) {
+            val target = Offset(Random.nextFloat() * 0.8f + 0.1f, Random.nextFloat() * 0.8f + 0.1f)
+            position.animateTo(
+                target,
+                tween(Random.nextInt(WANDER_MIN_MS, WANDER_MAX_MS), easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
         }
-        if (enabled && sensor != null) manager?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
-        else target = Offset.Zero
-        onDispose { manager?.unregisterListener(listener) }
     }
-    val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.7f, stiffness = 40f)
-    val x by androidx.compose.animation.core.animateFloatAsState(target.x, spec, label = "tiltX")
-    val y by androidx.compose.animation.core.animateFloatAsState(target.y, spec, label = "tiltY")
-    return Offset(x, y)
+    return remember {
+        derivedStateOf {
+            val v = position.value
+            Offset((v.x / DRIFT_STEP).toInt() * DRIFT_STEP, (v.y / DRIFT_STEP).toInt() * DRIFT_STEP)
+        }
+    }
 }
 
 /**

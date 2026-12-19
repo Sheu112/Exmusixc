@@ -93,12 +93,6 @@ fun AppearanceSettings() = with(AppearancePreferences) {
             )
             AnimatedVisibility(visible = aurora) {
                 Column {
-                    SwitchSettingsEntry(
-                        title = stringResource(R.string.aurora_tilt),
-                        text = stringResource(R.string.aurora_tilt_description),
-                        isChecked = auroraTilt,
-                        onCheckedChange = { auroraTilt = it }
-                    )
                     EnumValueSelectorSettingsEntry(
                         title = stringResource(R.string.aurora_colors),
                         selectedValue = auroraColors,
