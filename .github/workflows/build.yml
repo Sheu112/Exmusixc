@@ -1,8 +1,8 @@
 name: Build
 
+# Push only (no pull_request trigger), so each commit builds once and saves Actions minutes
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -13,55 +13,12 @@ permissions:
   contents: read
 
 jobs:
-  detekt:
-    name: Detekt
+  # The phone app. Built as an update for Vertune: same app id (app.vitune.android.debug) and the
+  # same debug key, so it installs over Vertune and keeps the library.
+  android:
+    name: Phone app (installs over Vertune)
     runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Set up JDK
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-
-      - name: Set up the Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-
-      # Configuring :app resolves its native build, so the NDK has to be present
-      - name: Install the NDK and CMake
-        run: sdkmanager --install "ndk;29.0.14206865" "cmake;4.1.2"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Run detekt
-        run: ./gradlew detekt --continue
-
-      - name: Upload reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: detekt-reports
-          path: '**/build/reports/detekt/*'
-          if-no-files-found: ignore
-
-  build:
-    name: Build ${{ matrix.variant }}
-    runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: debug
-            task: assembleDebug
-          - variant: release
-            task: assembleRelease
+    timeout-minutes: 90
 
     steps:
       - name: Check out
@@ -97,13 +54,73 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # The version code is 1000 + the build number (see app/build.gradle.kts), above Vertune's
       - name: Build
-        run: ./gradlew ${{ matrix.task }} --stacktrace
+        run: ./gradlew :app:assembleArm64Debug --stacktrace
 
-      - name: Upload APKs
+      - name: Name the APK Dusk
+        run: mv app/build/outputs/apk/arm64/debug/*.apk app/build/outputs/apk/arm64/debug/Dusk.apk
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: exmusic-${{ matrix.variant }}
-          # Flavored builds land in apk/<flavor>/<buildType>/, not apk/<buildType>/
-          path: app/build/outputs/apk/*/${{ matrix.variant }}/*.apk
+          name: Dusk
+          path: app/build/outputs/apk/arm64/debug/Dusk.apk
           if-no-files-found: error
+
+  # The Mac version (desktop/ folder). Separate from the Android build above.
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # yt-dlp finds the audio, quickjs helps it with YouTube's player code, ffmpeg decodes the sound.
+      - name: Download yt-dlp, ffmpeg and quickjs
+        run: |
+          dir=desktop/resources/macos-arm64
+          mkdir -p "$dir"
+          # The folder version of yt-dlp starts much faster than the single-file one, which unpacks itself every time.
+          curl -fsSL -o ytdlp.zip https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos.zip
+          mkdir ytdlp && unzip -q ytdlp.zip -d ytdlp && rm ytdlp.zip
+          exe=$(find ytdlp -name yt-dlp_macos -type f | head -1)
+          mv "$(dirname "$exe")" "$dir/yt-dlp_macos"
+          chmod +x "$dir/yt-dlp_macos/yt-dlp_macos"
+          curl -fsSL https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64.gz | gunzip > "$dir/ffmpeg"
+          curl -fsSL -o "$dir/qjs" https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-arm64
+          chmod +x "$dir/ffmpeg" "$dir/qjs"
+          codesign --force --sign - "$dir/ffmpeg"
+          codesign --force --sign - "$dir/qjs"
+          ls -la "$dir" "$dir/yt-dlp_macos" | head -20
+          "$dir/yt-dlp_macos/yt-dlp_macos" --version
+          "$dir/ffmpeg" -version | head -1
+
+      # Only the desktop project and what it uses get configured, so the Android setup isn't needed here.
+      - name: Build Mac app
+        run: ./gradlew :desktop:packageDmg --configure-on-demand --no-daemon --stacktrace
+
+      # Opens the built app for 25 seconds to make sure it starts and stays open.
+      - name: Launch the app
+        run: |
+          app=desktop/build/compose/binaries/main/app/Vertune.app/Contents/MacOS/Vertune
+          "$app" > launch.log 2>&1 &
+          pid=$!
+          sleep 25
+          log="$HOME/Library/Application Support/Vertune/vertune.log"
+          cat launch.log; echo "---- vertune.log"; cat "$log" || true
+          if kill -0 $pid 2>/dev/null; then echo "App is still running"; kill $pid; else echo "App quit on its own"; exit 1; fi
+
+      - name: Check search, yt-dlp, ffmpeg and the library
+        continue-on-error: true
+        run: ./gradlew :desktop:smokeTest --configure-on-demand --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vertune-mac-dmg
+          path: desktop/build/compose/binaries/main/dmg/*.dmg

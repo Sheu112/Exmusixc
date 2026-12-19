@@ -55,6 +55,8 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var lyricsSourceOrder by string(LyricsSource.defaultOrderString)
     var disabledLyricsSources by string("")
     var prioritizeWordSyncedLyrics by boolean(true)
+    /** Shifts every song's synced lyrics; positive = earlier. Adds to each song's own offset. */
+    var lyricsGlobalOffset by long(0L)
 
     var skipOnError by boolean(true)
     var handleAudioFocus by boolean(true)

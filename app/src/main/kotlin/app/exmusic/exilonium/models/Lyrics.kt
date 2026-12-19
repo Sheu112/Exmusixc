@@ -20,5 +20,7 @@ data class Lyrics(
     @PrimaryKey val songId: String,
     val fixed: String?,
     val synced: String?,
-    val startTime: Long? = null
+    val startTime: Long? = null,
+    /** Where the synced lyrics came from: a LyricsSource name, or "PICKED" when chosen by hand. */
+    val source: String? = null
 )

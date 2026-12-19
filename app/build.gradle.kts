@@ -12,19 +12,26 @@ plugins {
 
 val abis = listOf("arm64-v8a", "x86_64")
 val abiFlavorNames = mapOf("arm64-v8a" to "arm64", "x86_64" to "x64")
-val baseVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 33
+// Kept well above Vertune's version codes (its CI build numbers), so this installs over it as an update
+val baseVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()
+    ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 1000 + it }
+    ?: 1000
 
 android {
     val appId = "${project.group}.exilonium"
 
     namespace = appId
+
+    // Same app id as Vertune (app.vitune.android, ".debug" for CI builds), so this installs over
+    // Vertune as an update and keeps its library. The code still lives under app.exmusic.exilonium.
+    val installedAppId = "app.vitune.android"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     val cmakeVersion = "4.1.2"
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = appId
+        applicationId = installedAppId
 
         minSdk = 24
         targetSdk = 37
@@ -68,6 +75,15 @@ android {
     val hasReleaseKeystore = keystorePropertiesFile.exists() || System.getenv("ANDROID_KEYSTORE") != null
 
     signingConfigs {
+        // Vertune's fixed debug key (committed to the repo), so these builds install over Vertune
+        // and over each other without uninstalling
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+
         create("ci") {
             storeFile = System.getenv("ANDROID_NIGHTLY_KEYSTORE")?.let { file(it) }
             storePassword = System.getenv("ANDROID_NIGHTLY_KEYSTORE_PASSWORD")
@@ -96,16 +112,17 @@ android {
 
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-DEBUG"
-            manifestPlaceholders["appName"] = "eXMusic Debug"
+            manifestPlaceholders["appName"] = "Dusk"
         }
 
         release {
             versionNameSuffix = "-RELEASE"
             isMinifyEnabled = true
             isShrinkResources = true
-            manifestPlaceholders["appName"] = "eXMusic"
+            manifestPlaceholders["appName"] = "Dusk"
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.findByName("release")
             }
@@ -121,7 +138,7 @@ android {
 
             applicationIdSuffix = ".nightly"
             versionNameSuffix = "-NIGHTLY"
-            manifestPlaceholders["appName"] = "eXMusic Nightly"
+            manifestPlaceholders["appName"] = "Dusk Nightly"
             signingConfig = signingConfigs.findByName("ci")
         }
     }
@@ -239,6 +256,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.ktor)
+    implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
 
     implementation(libs.palette)
@@ -274,6 +292,7 @@ dependencies {
     implementation(projects.providers.piped)
     implementation(projects.providers.sponsorblock)
     implementation(projects.providers.translate)
+    implementation(projects.providers.wordsync)
     implementation(projects.core.data)
     implementation(projects.core.ui)
     implementation(projects.zemerCipher)

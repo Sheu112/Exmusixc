@@ -65,6 +65,12 @@
         tools:ignore="UnusedAttribute,CredManMissingDal,CredentialDependency">
 
         <activity
+            android:name=".DiscordLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.eXMusic.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"

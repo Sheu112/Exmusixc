@@ -46,9 +46,12 @@ import app.exmusic.exilonium.DatabaseInitializer.From10To11Migration
 import app.exmusic.exilonium.DatabaseInitializer.From14To15Migration
 import app.exmusic.exilonium.DatabaseInitializer.From22To23Migration
 import app.exmusic.exilonium.DatabaseInitializer.From23To24Migration
+import app.exmusic.exilonium.DatabaseInitializer.From32To33Migration
+import app.exmusic.exilonium.DatabaseInitializer.From33To34Migration
 import app.exmusic.exilonium.DatabaseInitializer.From8To9Migration
 import app.exmusic.exilonium.models.Album
 import app.exmusic.exilonium.models.Artist
+import app.exmusic.exilonium.models.ArtistWithPlayTime
 import app.exmusic.exilonium.models.Event
 import app.exmusic.exilonium.models.EventWithSong
 import app.exmusic.exilonium.models.Format
@@ -66,6 +69,7 @@ import app.exmusic.exilonium.models.SongAlbumMap
 import app.exmusic.exilonium.models.SongArtistMap
 import app.exmusic.exilonium.models.SongPlaylistMap
 import app.exmusic.exilonium.models.SongWithContentLength
+import app.exmusic.exilonium.models.SongWithPlayTime
 import app.exmusic.exilonium.models.SortedSongPlaylistMap
 import app.exmusic.exilonium.service.LOCAL_KEY_PREFIX
 import io.ktor.http.Url
@@ -90,7 +94,9 @@ object DatabaseDependency {
             From10To11Migration(),
             From14To15Migration(),
             From22To23Migration(),
-            From23To24Migration()
+            From23To24Migration(),
+            From32To33Migration(),
+            From33To34Migration()
         )
         .build()
 
@@ -661,6 +667,12 @@ interface DatabaseAccessor {
     @Query("SELECT albumId AS id, NULL AS name FROM SongAlbumMap WHERE songId = :songId")
     suspend fun songAlbumInfo(songId: String): Info?
 
+    @Query(
+        "SELECT Album.title FROM SongAlbumMap JOIN Album ON Album.id = SongAlbumMap.albumId " +
+            "WHERE SongAlbumMap.songId = :songId AND Album.title IS NOT NULL LIMIT 1"
+    )
+    suspend fun songAlbumTitle(songId: String): String?
+
     @Query("SELECT id, name FROM Artist LEFT JOIN SongArtistMap ON id = artistId WHERE songId = :songId")
     suspend fun songArtistInfo(songId: String): List<Info>
 
@@ -696,6 +708,89 @@ interface DatabaseAccessor {
         now: Long = System.currentTimeMillis(),
         period: Long
     ): Flow<List<Song>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT Song.*, SUM(playTime) AS playTimeMs FROM Event
+        JOIN Song ON Song.id = songId
+        WHERE Event.timestamp >= (:now - :period) AND
+        Song.id NOT LIKE '$LOCAL_KEY_PREFIX%'
+        GROUP BY songId
+        ORDER BY SUM(playTime) DESC
+        LIMIT :limit
+        """
+    )
+    @RewriteQueriesToDropUnusedColumns
+    fun trendingWithPlayTime(
+        limit: Int = 3,
+        now: Long = System.currentTimeMillis(),
+        period: Long
+    ): Flow<List<SongWithPlayTime>>
+
+    @Query("SELECT COALESCE(SUM(totalPlayTimeMs), 0) FROM Song WHERE id NOT LIKE '$LOCAL_KEY_PREFIX%'")
+    fun totalPlayTimeMs(): Flow<Long>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(playTime), 0) FROM Event
+        WHERE timestamp >= (:now - :period) AND songId NOT LIKE '$LOCAL_KEY_PREFIX%'
+        """
+    )
+    fun totalPlayTimeMs(now: Long = System.currentTimeMillis(), period: Long): Flow<Long>
+
+    // Listening time per artist. A collaboration counts in full for every artist credited on it.
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(Song.totalPlayTimeMs), 0) FROM Song
+        JOIN SongArtistMap ON Song.id = SongArtistMap.songId
+        WHERE SongArtistMap.artistId = :artistId
+        """
+    )
+    fun artistPlayTimeMs(artistId: String): Flow<Long>
+
+    @Query(
+        """
+        SELECT Artist.*, SUM(Song.totalPlayTimeMs) AS playTimeMs, COUNT(Song.id) AS songCount,
+        (
+            SELECT s.thumbnailUrl FROM SongArtistMap m JOIN Song s ON s.id = m.songId
+            WHERE m.artistId = Artist.id AND s.thumbnailUrl IS NOT NULL
+            ORDER BY s.totalPlayTimeMs DESC LIMIT 1
+        ) AS songThumbnailUrl
+        FROM Artist
+        JOIN SongArtistMap ON SongArtistMap.artistId = Artist.id
+        JOIN Song ON Song.id = SongArtistMap.songId
+        WHERE Song.totalPlayTimeMs > 0 AND Song.id NOT LIKE '$LOCAL_KEY_PREFIX%'
+        GROUP BY Artist.id
+        ORDER BY playTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    fun topArtistsWithPlayTime(limit: Int): Flow<List<ArtistWithPlayTime>>
+
+    @Query(
+        """
+        SELECT Artist.*, SUM(Event.playTime) AS playTimeMs, COUNT(DISTINCT Event.songId) AS songCount,
+        (
+            SELECT s.thumbnailUrl FROM SongArtistMap m JOIN Song s ON s.id = m.songId
+            WHERE m.artistId = Artist.id AND s.thumbnailUrl IS NOT NULL
+            ORDER BY s.totalPlayTimeMs DESC LIMIT 1
+        ) AS songThumbnailUrl
+        FROM Event
+        JOIN SongArtistMap ON SongArtistMap.songId = Event.songId
+        JOIN Artist ON Artist.id = SongArtistMap.artistId
+        WHERE Event.timestamp >= (:now - :period) AND Event.songId NOT LIKE '$LOCAL_KEY_PREFIX%'
+        GROUP BY Artist.id
+        ORDER BY playTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    fun topArtistsWithPlayTime(
+        limit: Int,
+        now: Long = System.currentTimeMillis(),
+        period: Long
+    ): Flow<List<ArtistWithPlayTime>>
 
     @Query(
         """
@@ -913,6 +1008,12 @@ interface DatabaseAccessor {
     @Upsert
     fun upsert(lyrics: Lyrics)
 
+    @Query("UPDATE Lyrics SET startTime = NULL")
+    fun resetAllLyricsOffsets()
+
+    @Query("UPDATE Lyrics SET fixed = NULL, synced = NULL, source = NULL")
+    fun clearAllLyricsText()
+
     @Upsert
     fun upsert(album: Album, songAlbumMaps: List<SongAlbumMap>)
 
@@ -960,7 +1061,7 @@ interface DatabaseAccessor {
         RelatedSongMap::class
     ],
     views = [SortedSongPlaylistMap::class],
-    version = 32,
+    version = 34,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -1228,6 +1329,67 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
     class From23To24Migration : Migration(23, 24) {
         override fun migrate(db: SupportSQLiteDatabase) =
             db.execSQL("ALTER TABLE Song ADD COLUMN loudnessBoost REAL")
+    }
+
+    /**
+     * Brings a version 32 database from either eXMusic or Vertune (a ViTune fork that also
+     * reached version 32, with a different layout) to the same layout, so installing this app
+     * over Vertune keeps the library. Every step is safe to run on a database that already has it.
+     */
+    class From32To33Migration : Migration(32, 33) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `RelatedSongMap` (`songId` TEXT NOT NULL, " +
+                    "`relatedSongId` TEXT NOT NULL, PRIMARY KEY(`songId`, `relatedSongId`), " +
+                    "FOREIGN KEY(`songId`) REFERENCES `Song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`relatedSongId`) REFERENCES `Song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+            )
+            listOf(
+                "CREATE INDEX IF NOT EXISTS `index_RelatedSongMap_songId` ON `RelatedSongMap` (`songId`)",
+                "CREATE INDEX IF NOT EXISTS `index_RelatedSongMap_relatedSongId` ON `RelatedSongMap` (`relatedSongId`)",
+                "CREATE INDEX IF NOT EXISTS `index_Song_likedAt` ON `Song` (`likedAt`)",
+                "CREATE INDEX IF NOT EXISTS `index_Song_totalPlayTimeMs` ON `Song` (`totalPlayTimeMs`)",
+                "CREATE INDEX IF NOT EXISTS `index_Song_blacklisted` ON `Song` (`blacklisted`)",
+                "CREATE INDEX IF NOT EXISTS `index_Event_timestamp` ON `Event` (`timestamp`)",
+                "CREATE INDEX IF NOT EXISTS `index_Event_songId_timestamp` ON `Event` (`songId`, `timestamp`)",
+                "CREATE INDEX IF NOT EXISTS `index_Event_songId` ON `Event` (`songId`)",
+                "CREATE INDEX IF NOT EXISTS `index_SongPlaylistMap_playlistId_position` " +
+                    "ON `SongPlaylistMap` (`playlistId`, `position`)",
+                "CREATE INDEX IF NOT EXISTS `index_SongPlaylistMap_songId` ON `SongPlaylistMap` (`songId`)",
+                "CREATE INDEX IF NOT EXISTS `index_SongPlaylistMap_playlistId` ON `SongPlaylistMap` (`playlistId`)"
+            ).forEach(db::execSQL)
+
+            // Vertune added word-by-word lyrics columns (word, mode); rebuild the table without them
+            val lyricsColumns = db.query("PRAGMA table_info(`Lyrics`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                buildSet { while (cursor.moveToNext()) add(cursor.getString(nameIndex)) }
+            }
+            if (lyricsColumns.any { it !in setOf("songId", "fixed", "synced", "startTime") }) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `Lyrics_new` (`songId` TEXT NOT NULL, `fixed` TEXT, " +
+                        "`synced` TEXT, `startTime` INTEGER, PRIMARY KEY(`songId`), " +
+                        "FOREIGN KEY(`songId`) REFERENCES `Song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "INSERT INTO `Lyrics_new` (`songId`, `fixed`, `synced`, `startTime`) " +
+                        "SELECT `songId`, `fixed`, `synced`, `startTime` FROM `Lyrics`"
+                )
+                db.execSQL("DROP TABLE `Lyrics`")
+                db.execSQL("ALTER TABLE `Lyrics_new` RENAME TO `Lyrics`")
+            }
+        }
+    }
+
+    /** Remembers which lyrics provider each song's synced lyrics came from. */
+    class From33To34Migration : Migration(33, 34) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val hasSource = db.query("PRAGMA table_info(`Lyrics`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                    .any { it == "source" }
+            }
+            if (!hasSource) db.execSQL("ALTER TABLE `Lyrics` ADD COLUMN `source` TEXT")
+        }
     }
 }
 

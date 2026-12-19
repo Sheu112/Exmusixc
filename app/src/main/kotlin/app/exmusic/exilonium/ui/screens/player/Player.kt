@@ -501,8 +501,13 @@ fun Player(
                 modifier = innerModifier
             ) {
                 Thumbnail(
-                    isShowingLyrics = isShowingLyrics && !isShowingLyricsDialog && lyricsProgress == 0f,
-                    onShowLyrics = { if (!isShowingLyricsDialog) isShowingLyrics = it },
+                    // Lyrics always open fullscreen: tapping the artwork goes straight there,
+                    // instead of showing them over the artwork first
+                    isShowingLyrics = false,
+                    onShowLyrics = { show ->
+                        isShowingLyrics = false
+                        if (show) isShowingLyricsDialog = true
+                    },
                     isShowingStatsForNerds = isShowingStatsForNerds,
                     onShowStatsForNerds = { isShowingStatsForNerds = it },
                     onOpenDialog = { isShowingLyricsDialog = true },
@@ -515,7 +520,7 @@ fun Player(
                             direction = PinchDirection.Out,
                             threshold = 1.05f,
                             onPinch = {
-                                if (isShowingLyrics) isShowingLyricsDialog = true
+                                isShowingLyricsDialog = true
                             }
                         )
                         .pinchToToggle(
@@ -576,9 +581,12 @@ fun Player(
                     LyricsDialog(
                         onDismiss = { isShowingLyricsDialog = false },
                         hideControls = hideLyricsControls,
-                        onToggleControls = { hideLyricsControls = !hideLyricsControls },
+                        // With autohide off, nothing (tapping or scrolling the lyrics) hides the player
+                        onToggleControls = {
+                            if (!lockLyricsControls) hideLyricsControls = !hideLyricsControls
+                        },
                         onShowControls = { hideLyricsControls = false },
-                        onHideControls = { hideLyricsControls = true }
+                        onHideControls = { if (!lockLyricsControls) hideLyricsControls = true }
                     )
                 }
 
